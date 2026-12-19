@@ -1,0 +1,21 @@
+{
+  "name": "valorant_bot",
+  "version": "1.0.0",
+  "description": "WhatsApp (Baileys) bot with Telegram control panel",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "latest",
+    "form-data": "^4.0.0",
+    "node-telegram-bot-api": "^0.66.0",
+    "pino": "^8.19.0",
+    "yt-search": "^2.12.1",
+    "ioredis": "^5.4.1",
+    "ffmpeg-static": "^5.2.0"
+  }
+}
