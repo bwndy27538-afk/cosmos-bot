@@ -1645,6 +1645,29 @@ function createBot(C) {
       if (t.dur && Math.abs(real - t.dur) > tol) { console.log('[MUSIC] dur mismatch ' + t.kind + ' file=' + Math.round(real) + ' stated=' + t.dur); try { fs.unlinkSync(out); } catch (e) {} continue; }
       pick = t; file = out; dur = real; break;
     }
+    if (!pick) {
+      const _alts = cands.filter((t) => t.kind !== 'audius' && t.title).slice(0, 3).map((t) => t.title);
+      for (const _at of _alts) {
+        if (pick) break;
+        try {
+          const _a2 = mergeRank(await audSearch(_at), _at).filter((t) => t.score >= 0.5).slice(0, 2);
+          for (const t of _a2) {
+            const out2 = path.join(C.mediaD, 'trk_' + Date.now() + '_' + Math.floor(Math.random() * 999) + '.mp3');
+            try {
+              await ed('🔁 بحاول مصدر تاني: ' + t.title, '*║* 📡 Audius');
+              const r = await Promise.race([dlUrl(AUD_API + '/tracks/' + t.id + '/stream?app_name=' + AUD_APP, out2, () => {}), new Promise((res, rej) => setTimeout(() => rej(new Error('timeout dl')), 120000))]);
+              const real2 = await probeDur(out2);
+              if (r.size > 20000 && real2 && (!t.dur || Math.abs(real2 - t.dur) <= Math.max(8, t.dur * 0.04))) {
+                pick = t; file = out2; dur = real2;
+                console.log('[MUSIC] fallback audius by title ok q=' + _at + ' dur=' + Math.round(real2));
+                break;
+              }
+              try { fs.unlinkSync(out2); } catch (e) {}
+            } catch (e) { console.log('[MUSIC] fallback dl ' + e.message); try { fs.unlinkSync(out2); } catch (e2) {} }
+          }
+        } catch (e) { console.log('[MUSIC] fallback search ' + e.message); }
+      }
+    }
     if (!pick) { await ed('❌ مفيش نسخة كاملة', '*║* لقيت الأغنية بس مفيش مصدر بينزّل النسخة الكاملة دلوقتي\n*║* مش هبعتلك معاينة 30 ثانية\n*║* جرب تاني بعد شوية'); return false; }
     const who = pick.artist || 'غير معروف';
     const srcName = pick.kind === 'audius' ? 'Audius' : (pick.kind === 'soundcloud' ? 'SoundCloud' : (pick.kind === 'archive' ? 'Archive.org' : 'hearthis.at'));
