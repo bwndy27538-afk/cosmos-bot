@@ -1468,24 +1468,24 @@ function createBot(C) {
       return rep(c, banner + boxOf(hit[0], hit[1]) + signature);
     }
     // the whole list, split so nothing is cut
-    const blocks = SECS.map(([ti, list0]) => boxOf(ti, list0));
-    const chunks = [];
-    let cur = '';
-    for (const b of blocks) {
-      if ((cur + b).length > 3200 && cur) { chunks.push(cur); cur = ''; }
-      cur += b;
+    const blocks = SECS.map(([ti, list0]) => boxOf(ti, list0)).filter(Boolean);
+    let whole = blocks.join('');
+    // WhatsApp allows 65,536 chars: send the whole menu as ONE message, compressing format first if ever needed
+    if ((head + banner + whole + signature).length > 60000) {
+      whole = whole.replace(/\n\n(?=\*╭)/g, '\n');
+      console.log('[MENU] compressed to fit one message len=' + (head + banner + whole + signature).length);
     }
-    if (cur) chunks.push(cur);
+    const chunks = [whole];
     const img = imgFor('اوامر') || gM('body.jpg');
     console.log('[MENU] full chunks=' + chunks.length + ' cmds=' + cmds.size + ' img=' + img + ' chat=' + c.from);
     let first = true;
     for (let i = 0; i < chunks.length; i++) {
       const body = (first ? head + banner : '') + chunks[i] + (i === chunks.length - 1 ? signature : '\n⤵️ باقي القائمة في الرسالة اللي بعدها');
       if (first && img && fs.existsSync(img)) {
-        const r = await sendRetry(c, { image: fs.readFileSync(img), caption: body.slice(0, 1024), mentions: c.isGroup ? [c.senderJid] : void 0 }, 'menu-full-1');
-        if (!r) await rep(c, body);
-        if (body.length > 1024) { await new Promise((r2) => setTimeout(r2, 500)); await sendRetry(c, { text: body.slice(1024) }, 'menu-full-1b'); }
-        console.log('[MENU] part1 img=' + (r ? 'ok' : 'FAILED') + ' len=' + body.length);
+        const r = await sendRetry(c, { image: fs.readFileSync(img), caption: '🌌 *قائمة الأوامر* — ' + cmds.size + ' أمر\n' + C.prefix + 'اوامر <قسم> لقسم واحد', mentions: c.isGroup ? [c.senderJid] : void 0 }, 'menu-img');
+        await new Promise((r2) => setTimeout(r2, 400));
+        const r2b = await sendRetry(c, { text: body }, 'menu-full-1');
+        console.log('[MENU] one-message img=' + (r ? 'ok' : 'FAILED') + ' body=' + (r2b ? 'ok' : 'FAILED') + ' len=' + body.length);
       } else {
         const r = await sendRetry(c, { text: body }, 'menu-full-' + (i + 1));
         console.log('[MENU] part' + (i + 1) + ' ' + (r ? 'ok' : 'FAILED') + ' len=' + body.length);
@@ -1702,7 +1702,8 @@ function createBot(C) {
     for (const t of good) {
       if (Date.now() > DEADLINE) { console.log('[MUSIC] deadline hit after ' + (Date.now() - _t0) + 'ms'); break; }
       const srcName = t.kind === 'audius' ? 'Audius' : (t.kind === 'soundcloud' ? 'SoundCloud' : (t.kind === 'archive' ? 'Archive.org' : 'hearthis.at'));
-      const out = path.join(C.mediaD, 'trk_' + Date.now() + '_' + Math.floor(Math.random() * 999) + '.mp3');
+      const _ext = t.kind === 'soundcloud' ? '.mp4' : '.mp3';
+      const out = path.join(C.mediaD, 'trk_' + Date.now() + '_' + Math.floor(Math.random() * 999) + _ext);
       await ed('✅ لقيتها: ' + t.title + ' — ' + (t.artist || 'غير معروف'), '*║* ⏱️ ' + fmtDur(t.dur) + '\n*║* 📡 المصدر: ' + srcName + '\n*║* ⬇️ بجهّز التحميل...');
       const prog = async (pct, g, tt) => { const body = '*║* ' + bar10(pct) + ' ' + (pct || 0) + '%' + (tt ? ('\n*║* ' + mbF(g) + ' / ' + mbF(tt)) : '') + '\n*║* 🎵 ' + t.title + '\n*║* 📡 ' + srcName; await ed('⬇️ بنزّل ' + (pct || 0) + '%', body); };
       let ok = false;
@@ -1768,11 +1769,12 @@ function createBot(C) {
     try {
       const fn = (pick.title || query || 'track').replace(/[^\u0600-\u06FFa-zA-Z0-9 _-]/g, '').substring(0, 60).trim() || 'track';
       const _isMp4 = /\.mp4$/i.test(file);
+      try { global.__lastSongBytes = fs.statSync(file).size; } catch (e) { global.__lastSongBytes = 0; }
       file = await sendBig(c, file, _isMp4 ? 'audio/mp4' : 'audio/mpeg', fn + (_isMp4 ? '.m4a' : '.mp3'), true);
     } catch (e) { await ed('❌ فشل الإرسال', '*║* ' + e.message); }
     try { fs.unlinkSync(file); } catch (e) {}
-    try { var _sz = fs.statSync(file).size; } catch (e) { var _sz = 0; }
-    console.log('[MUSIC] sent ' + pick.title + ' src=' + srcName + ' dur=' + Math.round(dur) + 's stated=' + pick.dur + 's size=' + Math.round(_sz / 1024) + 'KB mime=audio/mpeg');
+    const _sz = global.__lastSongBytes || 0;
+    console.log('[MUSIC] sent ' + pick.title + ' src=' + srcName + ' dur=' + Math.round(dur) + 's stated=' + pick.dur + 's size=' + Math.round(_sz / 1024) + 'KB fmt=' + (/\.mp4$/i.test(file) ? 'audio/mp4' : 'audio/mpeg'));
     await ed('✅ تم الإرسال', '*║* ' + pick.title + ' — ' + who + '\n*║* ⏱️ ' + fmtDur(dur) + '\n*║* 📡 ' + srcName);
     return true;
   };
