@@ -238,6 +238,54 @@ const scClientId = async () => {
   throw new Error('sc client_id not found');
 };
 const scSearch = async (q) => { const cid = await scClientId(); const j = await fetchJson('https://api-v2.soundcloud.com/search/tracks?q=' + encodeURIComponent(q) + '&client_id=' + cid + '&limit=20', 25000); return (j.collection || []).filter((t) => t && t.id && (t.duration || 0) > 45000 && t.policy !== 'BLOCK').map((t) => ({ src: 'soundcloud', id: String(t.id), title: t.title || '', artist: (t.user && t.user.username) || '', dur: Math.round((t.duration || 0) / 1000), art: String(t.artwork_url || '').replace('-large', '-t500x500'), plays: t.playback_count || 0 })); };
+// ffmpeg-free HLS pull for SoundCloud: fetch the playlist, then the init segment and media segments, concat to mp4.
+const scHlsMp4 = async (hlsUrl, outPath, onPct) => {
+  const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
+  const get = async (u, ms) => {
+    const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(ms || 45000) });
+    if (!r.ok) throw new Error('hls http ' + r.status);
+    return r;
+  };
+  const abs = (base, rel) => { try { return new URL(rel, base).toString(); } catch (e) { return rel; } };
+  let man = await (await get(hlsUrl)).text();
+  if (/^#EXT-X-STREAM-INF/m.test(man)) {
+    const lines = man.split('\n').map((x) => x.trim());
+    let best = null, bestBw = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^#EXT-X-STREAM-INF/.test(lines[i])) continue;
+      const bw = parseInt((lines[i].match(/BANDWIDTH=(\d+)/) || [])[1] || '0', 10);
+      const uri = lines.slice(i + 1).find((x) => x && !x.startsWith('#'));
+      if (uri && bw > bestBw) { bestBw = bw; best = uri; }
+    }
+    if (!best) throw new Error('hls no variant');
+    const variantUrl = abs(hlsUrl, best);
+    man = await (await get(variantUrl)).text();
+    hlsUrl = variantUrl;
+  }
+  const lines = man.split('\n').map((x) => x.trim());
+  const mapLine = lines.find((x) => x.startsWith('#EXT-X-MAP:'));
+  const initUri = mapLine ? (mapLine.match(/URI="([^"]+)"/) || [])[1] : null;
+  const segs = lines.filter((x) => x && !x.startsWith('#'));
+  if (!segs.length) throw new Error('hls no segments');
+  let total = 0;
+  for (const x of lines) { const m = x.match(/^#EXTINF:([0-9.]+)/); if (m) total += parseFloat(m[1]); }
+  const parts = [];
+  if (initUri) parts.push(Buffer.from(await (await get(abs(hlsUrl, initUri))).arrayBuffer()));
+  let done = 0;
+  const CONC = 4;
+  for (let i = 0; i < segs.length; i += CONC) {
+    const batch = segs.slice(i, i + CONC);
+    const bufs = await Promise.all(batch.map(async (s) => Buffer.from(await (await get(abs(hlsUrl, s))).arrayBuffer())));
+    for (const b of bufs) parts.push(b);
+    done += batch.length;
+    if (onPct) { try { onPct(Math.min(99, Math.round((done / segs.length) * 100))); } catch (e) {} }
+  }
+  const buf = Buffer.concat(parts);
+  if (buf.length < 20000) throw new Error('hls too small ' + buf.length);
+  fs.writeFileSync(outPath, buf);
+  console.log('[MUSIC] hls pulled segs=' + segs.length + ' bytes=' + buf.length + ' dur=' + Math.round(total));
+  return { size: buf.length, dur: total ? Math.round(total) : 0 };
+};
 const scStream = async (id) => { const cid = await scClientId(); let t; try { t = await fetchJson('https://api-v2.soundcloud.com/tracks/' + id + '?client_id=' + cid, 25000); } catch (e) { throw new Error('trackId=' + id + ' ' + e.message); } const trs = (((t.media || {}).transcodings) || []).filter((x) => x && x.url); if (!trs.length) throw new Error('no transcoding'); const usable = trs.filter((x) => !/^abr_/i.test(x.preset || '')); const pick = usable.find((x) => /mp3/i.test(x.preset || '')) || usable.find((x) => /aac/i.test(x.preset || '')) || usable[0] || trs[0]; let j; try { j = await fetchJson(pick.url + (pick.url.indexOf('?') >= 0 ? '&' : '?') + 'client_id=' + cid, 25000); } catch (e) { throw new Error('transcoding ' + e.message + ' ' + String(pick.url).slice(0, 90)); } if (!j.url) throw new Error('no stream url'); return j.url; };
 const iaSearch = async (q) => {
   const j = await fetchJson('https://archive.org/advancedsearch.php?q=' + encodeURIComponent('(' + q + ') AND mediatype:audio') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=6&page=1&output=json', 25000);
@@ -1396,9 +1444,19 @@ function createBot(C) {
     const dstr = ar2(now.getDate()) + '‏/' + ar2(now.getMonth() + 1) + '‏/' + ar2(now.getFullYear());
     const head = '👤 المستخدم ⇦ @' + n(c.senderJid) + '\n┃ 📦 الأوامر ⇦ ' + cmds.size + ' أمر\n┃ 🟢 الحالة ⇦ نشط ومستقر\n┃ ⏱️ التشغيل ⇦ ' + Math.floor(up / 60) + 'د ' + Math.floor(up % 60) + 'ث\n┃ 🌍 الدولة  مصر (Egypt)\n┃ 📅 الوقت ⇦ ' + dstr + '، ' + tstr + '\n┃ 👑 المطور ⇦ 𝐵𝑜𝑑𝑎\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n🔻 اختر القسم المطلوب:\n\n';
     const banner = '*╔══════════════════════════════════════╗*\n*║   🌌 𝗩𝗔𝗟𝗢𝗥𝗔𝗡𝗧 𝗖𝗢𝗦𝗠𝗢𝗦 | 𝗢𝗥𝗕𝗜𝗧   ║*\n*╠══════════════════════════════════════╣*\n*║ 📡 [ قائمة الأوامر ]*\n*╟──────────────────────────────────────╢*\n*║* 🛰️ محطة الفضاء 🚀\n*╟──────────────────────────────────────╢*\n*║ ⚡ الطاقة : 100% [▰▰▰▰▰▰▰▰]*\n*╚══════════════════════════════════════╝*\n*░▒▓█ 𝙑𝘼𝙊𝙍𝘼𝙏 𝙊𝙎𝙈𝙊𝙎 █▓▒░*\n\n 𝐵𝐷𝐴 𝐶𝑅𝐸𝐴𝐸, 𝑪𝑶𝑺𝑴𝑶𝑺 𝑹𝑼𝑳𝑬𝑺 ✨\n┃  🛸 𝑽𝒍𝒓𝒏 𝑪𝒔𝒐𝒔 𝑺𝒕𝒂𝒕𝒊𝒐𝒏\n';
+    const _seenH = new Set();
     const boxOf = (ti, list0) => {
       let t = '*╭─〔 🌠 ' + ti + ' 🌠 〕─╮*\n';
-      for (const cn of secList(list0)) t += '*│ ' + ip + '* ' + C.prefix + cn + '\n';
+      let shown = 0;
+      for (const cn of secList(list0)) {
+        const h = cmds.get(nT(cn));
+        if (!h) continue;
+        if (_seenH.has(h)) continue;          // alias of a command already listed: keep working, do not print twice
+        _seenH.add(h);
+        t += '*│ ' + ip + '* ' + C.prefix + cn + '\n';
+        shown++;
+      }
+      if (!shown) return '';
       return t + '*╰──────────────────────╯*\n\n';
     };
     // one section on demand
@@ -1406,6 +1464,7 @@ function createBot(C) {
       const key = nT(want);
       const hit = SECS.find(([ti]) => nT(ti) === key) || SECS.find(([ti]) => nT(ti).indexOf(key) >= 0);
       if (!hit) return rep(c, '❌ مفيش قسم بالاسم ده\nاكتب ' + C.prefix + 'اوامر تشوف كل الأقسام');
+      _seenH.clear();
       return rep(c, banner + boxOf(hit[0], hit[1]) + signature);
     }
     // the whole list, split so nothing is cut
@@ -1639,7 +1698,7 @@ function createBot(C) {
       if (_flat.length) { console.log('[MUSIC] ar fallback archive/hearthis n=' + _flat.length + ' best=' + Math.round(_flat[0].score * 100) / 100); good = _flat; }
     }
     if (!good.length) { await ed('❌ مفيش نتيجة', '*║* جرب اسم تاني يا معلم'); return false; }
-    let pick = null, file = null, dur = 0;
+    let pick = null, file = null, dur = 0, durHint = 0;
     for (const t of good) {
       if (Date.now() > DEADLINE) { console.log('[MUSIC] deadline hit after ' + (Date.now() - _t0) + 'ms'); break; }
       const srcName = t.kind === 'audius' ? 'Audius' : (t.kind === 'soundcloud' ? 'SoundCloud' : (t.kind === 'archive' ? 'Archive.org' : 'hearthis.at'));
@@ -1649,11 +1708,23 @@ function createBot(C) {
       let ok = false;
       try {
         if (t.kind === 'audius') { const r = await Promise.race([dlUrl(AUD_API + '/tracks/' + t.id + '/stream?app_name=' + AUD_APP, out, prog), new Promise((res, rej) => setTimeout(() => rej(new Error('timeout dl')), 120000))]); ok = r.size > 20000; }
-        else if (t.kind === 'soundcloud') { const hls = await scStream(t.id); await dlHls(hls, out, t.dur, (pct) => prog(pct)); ok = true; }
+        else if (t.kind === 'soundcloud') {
+          const hls = await scStream(t.id);
+          try {
+            const r2 = await scHlsMp4(hls, out, (pct) => prog(pct));
+            ok = r2.size > 20000;
+            if (r2.dur) durHint = r2.dur;
+          } catch (e2) {
+            console.log('[MUSIC] hls pull failed (' + e2.message + '), trying ffmpeg');
+            await dlHls(hls, out, t.dur, (pct) => prog(pct));
+            ok = true;
+          }
+        }
         else { const r = await Promise.race([dlUrl(t.url, out, prog), new Promise((res, rej) => setTimeout(() => rej(new Error('timeout dl')), 120000))]); ok = r.size > 20000; }
       } catch (e) { console.log('[MUSIC] dl ' + t.kind, e.message); if (t.kind === 'soundcloud' && /sig=|SIGSEGV/.test(e.message)) { global.__scFails = (global.__scFails || 0) + 1; if (global.__scFails >= 2) global.__scBadAt = Date.now(); } ok = false; }
       if (!ok) { try { fs.unlinkSync(out); } catch (e) {} continue; }
-      const real = await probeDur(out);
+      let real = durHint || await probeDur(out);
+      durHint = 0;
       const tol = Math.max(8, (t.dur || 0) * 0.04);
       if (!real) { console.log('[MUSIC] dur unreadable, reject', t.kind); try { fs.unlinkSync(out); } catch (e) {} continue; }
       if (t.dur && Math.abs(real - t.dur) > tol) { console.log('[MUSIC] dur mismatch ' + t.kind + ' file=' + Math.round(real) + ' stated=' + t.dur); try { fs.unlinkSync(out); } catch (e) {} continue; }
@@ -1696,7 +1767,8 @@ function createBot(C) {
     else { await rep(c, info + '\n⚠️ صورة الغلاف مش متاحة'); }
     try {
       const fn = (pick.title || query || 'track').replace(/[^\u0600-\u06FFa-zA-Z0-9 _-]/g, '').substring(0, 60).trim() || 'track';
-      file = await sendBig(c, file, 'audio/mpeg', fn + '.mp3', true);
+      const _isMp4 = /\.mp4$/i.test(file);
+      file = await sendBig(c, file, _isMp4 ? 'audio/mp4' : 'audio/mpeg', fn + (_isMp4 ? '.m4a' : '.mp3'), true);
     } catch (e) { await ed('❌ فشل الإرسال', '*║* ' + e.message); }
     try { fs.unlinkSync(file); } catch (e) {}
     try { var _sz = fs.statSync(file).size; } catch (e) { var _sz = 0; }
