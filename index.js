@@ -1436,7 +1436,8 @@ function createBot(C) {
   reg('اوامر', { l: LV.U, rx: '🌌', run: async (c) => {
     const up = process.uptime();
     const ip = C.type === 'space' ? '🌌' : '🛸';
-    const want = (c.args || []).join(' ').trim();
+    const _ct = String((c.args || [])[0] || '') === '__captest';
+    const want = _ct ? '' : (c.args || []).join(' ').trim();
     const secList = (list0) => (global.__ffOk === false ? list0.filter((x) => x !== 'اغنيه') : list0);
     const now = new Date();
     const ar2 = (x) => String(x).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d]);
