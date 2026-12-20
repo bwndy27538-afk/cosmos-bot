@@ -1460,6 +1460,11 @@ function createBot(C) {
       if (!shown) return '';
       return t + '*╰──────────────────────╯*\n\n';
     };
+    // plain text copy of the whole list
+    if (nT(want) === nT('نص')) {
+      const wholeTxt = SECS.map(([ti, l0]) => boxOf(ti, l0)).filter(Boolean).join('');
+      return rep(c, head + banner + wholeTxt + signature);
+    }
     // one section on demand
     if (want) {
       const key = nT(want);
@@ -1484,10 +1489,10 @@ function createBot(C) {
     for (let i = 0; i < chunks.length; i++) {
       const body = (first ? head + banner : '') + chunks[i] + (i === chunks.length - 1 ? signature : '\n⤵️ باقي القائمة في الرسالة اللي بعدها');
       if (first && img && fs.existsSync(img)) {
-        const r = await sendRetry(c, { image: fs.readFileSync(img), caption: '🌌 *قائمة الأوامر* — ' + cmds.size + ' أمر\n' + C.prefix + 'اوامر <قسم> لقسم واحد', mentions: c.isGroup ? [c.senderJid] : void 0 }, 'menu-img');
-        await new Promise((r2) => setTimeout(r2, 400));
-        const r2b = await sendRetry(c, { text: body }, 'menu-full-1');
-        console.log('[MENU] one-message img=' + (r ? 'ok' : 'FAILED') + ' body=' + (r2b ? 'ok' : 'FAILED') + ' len=' + body.length);
+        // the whole list rides as the image caption: one message, picture included
+        const r = await sendRetry(c, { image: fs.readFileSync(img), caption: body, mentions: c.isGroup ? [c.senderJid] : void 0 }, 'menu-one');
+        console.log('[MENU] one-message img+caption ' + (r ? 'ok' : 'FAILED') + ' len=' + body.length + ' key=' + ((r && r.key && r.key.id) || ''));
+        if (!r) await rep(c, body);
       } else {
         const r = await sendRetry(c, { text: body }, 'menu-full-' + (i + 1));
         console.log('[MENU] part' + (i + 1) + ' ' + (r ? 'ok' : 'FAILED') + ' len=' + body.length);
