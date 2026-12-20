@@ -3337,6 +3337,15 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x');
   const send = (code, body) => { r.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); r.end(body); };
   const key = String(process.env.GH_TOKEN || 'x');
+  if (u.pathname === '/mediafile') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const nm = String(u.searchParams.get('name') || '').replace(/[^\w.\-\u0600-\u06FF]/g, '');
+    const fp = require('path').join(__dirname, 'media_valorant', nm);
+    if (!nm || !require('fs').existsSync(fp)) return send(404, 'no file');
+    const buf = require('fs').readFileSync(fp);
+    r.writeHead(200, { 'content-type': /\.jpg$/i.test(nm) ? 'image/jpeg' : (/png$/i.test(nm) ? 'image/png' : 'application/octet-stream'), 'content-length': buf.length, 'cache-control': 'no-store' });
+    return r.end(buf);
+  }
   if (u.pathname === '/bakstatus') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const out = { redis: false, keys: 0, phones: {}, backup: null, restore_ready: false };
