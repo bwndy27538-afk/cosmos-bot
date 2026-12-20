@@ -2490,7 +2490,10 @@ function createBot(C) {
       if (REDIS) {
         try {
           const hasCreds = await REDIS.get('cosmos:' + ph + ':creds');
-          if (!hasCreds) { const ok = await restoreSession(ph); if (ok) logOK('[backup] session restored from repo for +' + ph); }
+          if (!hasCreds) {
+            if (global.__noRestore && global.__noRestore.has(ph)) console.log('[PAIR] skipping restore for +' + ph + ' (explicit fresh pairing)');
+            else { const ok = await restoreSession(ph); if (ok) logOK('[backup] session restored from repo for +' + ph); }
+          }
         } catch (e) { logWarn('restore failed: ' + e.message); }
         const rs = await useRedisAuthState(REDIS, 'cosmos:' + ph + ':');
         state = rs.state; saveCreds = rs.saveCreds;
@@ -3445,6 +3448,13 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const ph = String(u.searchParams.get('phone') || '').replace(/[^0-9]/g, '');
     if (ph.length < 10) return send(400, 'phone?');
+    if (u.searchParams.get('fresh') === '1') {
+      global.__noRestore = global.__noRestore || new Set();
+      global.__noRestore.add(ph);
+      try { if (REDIS) { const ks = await REDIS.keys('cosmos:' + ph + ':*'); for (const k of ks) await REDIS.del(k); console.log('[PAIR] fresh pairing: wiped ' + ks.length + ' redis keys for +' + ph); } } catch (e) {}
+      try { const _ps2 = global.__pairSockets.get(ph); if (_ps2) { _ps2.__alive = false; try { _ps2.ev.removeAllListeners(); } catch (e) {} try { _ps2.end(undefined); } catch (e) {} global.__pairSockets.delete(ph); } } catch (e) {}
+      try { const _s2 = socks.get(ph); if (_s2) { try { _s2.__dead = true; } catch (e) {} try { _s2.end(undefined); } catch (e) {} socks.delete(ph); } } catch (e) {}
+    }
     global.__pairResult = 'waiting';
     global.__waCodeHandlers.set(ph, (code) => { global.__pairResult = code; console.log('PAIRCODE ' + ph + ' ' + code); });
     vE.connectPhone(ph, 0).catch((e) => { global.__pairResult = 'err:' + e.message; });
