@@ -1476,6 +1476,7 @@ function createBot(C) {
       console.log('[MENU] compressed to fit one message len=' + (head + banner + whole + signature).length);
     }
     const chunks = [whole];
+    if (String((c.args || [])[0] || '') === '__captest') { global.__menuText = head + banner + whole + signature; return; }
     const img = imgFor('اوامر') || gM('body.jpg');
     console.log('[MENU] full chunks=' + chunks.length + ' cmds=' + cmds.size + ' img=' + img + ' chat=' + c.from);
     let first = true;
@@ -2546,7 +2547,17 @@ function createBot(C) {
         if (connection === 'open') { try { const _ps = global.__pairSockets.get(ph); if (_ps) _ps.__paired = true; } catch (e) {} logOK(C.name + ' ' + ph + ' CONNECTED'); try { global.__lastBak = global.__lastBak || 0; if (Date.now() - global.__lastBak > 60000) { global.__lastBak = Date.now(); backupNow().then(() => console.log('[BAK] saved right after connect +' + ph)).catch((e) => console.log('[BAK] after-connect failed ' + e.message)); } } catch (e) {} try { console.log('[SELF] ph=' + ph + ' id=' + n((sock.user && sock.user.id) || '') + ' lid=' + n((sock.user && sock.user.lid) || '') + ' name=' + String((sock.user && sock.user.name) || '')); } catch (e) {} global.__selfJids = global.__selfJids || new Set(); try { if (sock.user) { if (sock.user.id) global.__selfJids.add(n(sock.user.id)); if (sock.user.lid) global.__selfJids.add(n(sock.user.lid)); } } catch (e) {} global.__reconnMap.set(ph, 0); global.__activeBots.set(ph, { sock, name: C.name, phone: ph }); setTimeout(async () => { try { const gs = await sock.groupFetchAllParticipating(); const arr = Object.values(gs || {}); console.log('[GROUPS] participating n=' + arr.length + ' ' + arr.slice(0, 8).map((x) => x.subject).join(' | ')); } catch (e) { console.log('[GROUPS] fetch err ' + e.message); } }, 8000); const ow = global.__tgLinkOwner.get(ph); if (ow && global.__tgSend) { global.__tgSend(ow, '✅ <b>تم الربط</b>\n📱 <code>+' + ph + '</code>'); global.__tgLinkOwner.delete(ph); } }
         if (connection === 'close') { if (socks.get(ph) !== sock) return; try { global.__lastBak = global.__lastBak || 0; if (Date.now() - global.__lastBak > 60000) { global.__lastBak = Date.now(); backupNow().then(() => console.log('[BAK] saved after close +' + ph)).catch(() => {}); } } catch (e) {} const cc = lastDisconnect?.error?.output?.statusCode; global.__pairLast = { ph: ph, code: cc, msg: String(lastDisconnect?.error?.message || '').slice(0, 200), at: new Date().toISOString(), registered: !!(state.creds && state.creds.registered) }; console.log('[WA] close ph=' + ph + ' code=' + cc + ' registered=' + !!(state.creds && state.creds.registered) + ' msg=' + String(lastDisconnect?.error?.message || '').slice(0, 120)); try { const _ps = global.__pairSockets.get(ph); if (_ps) _ps.__alive = false; } catch (e) {} global.__activeBots.delete(ph); const _rc=(global.__reconnMap.get(ph)||0)+1; global.__reconnMap.set(ph,_rc); if (stop) return; if (cc === DisconnectReason.loggedOut || cc === 401) { console.log('[WA] session invalidated for +' + ph + ' code=' + cc + ' attempt=' + _rc); global.__waInvalid = global.__waInvalid || new Set(); const first = !global.__waInvalid.has(ph); global.__waInvalid.add(ph); if (first) { try { if (global.__tgSend && global.__tgOwner) global.__tgSend(global.__tgOwner, '⚠️ واتساب فصل جلسة +' + ph + ' (كود ' + cc + ').\nاربط من جديد: من لوحة تليجرام ← إضافة رقم، أو استخدم زرار الربط.'); } catch (e) {} } if (_rc > 3) { console.log('[WA] stopping reconnect for +' + ph + ' after 3 invalidated attempts'); return; } _rcSchedule(ph, idx, 1800000); return; } if (!state.creds.registered) return; _rcSchedule(ph, idx, Math.min(5000 * Math.pow(1.6, Math.min(_rc, 8)), 120000)); }
       });
-      sock.ev.on('messages.upsert', async ({ messages, type }) => { if (sock.__dead) return; for (const m of messages || []) { try { const j = (m.key && m.key.remoteJid) || ''; console.log('[UPSERT] type=' + type + ' jid=' + j + ' isGroup=' + /@g\.us$/.test(j) + ' fromMe=' + !!(m.key && m.key.fromMe) + ' id=' + ((m.key && m.key.id) || '').slice(0, 18) + ' ts=' + (m.messageTimestamp || '') + ' stub=' + (m.messageStubType || 0) + ' hasMsg=' + !!m.message); if (!m.message || m.messageStubType === 2) { console.log('[UPSERT] undecryptable jid=' + j + ' id=' + ((m.key && m.key.id) || '').slice(0, 18) + ' stub=' + (m.messageStubType || 0)); try { const _id = (m.key && m.key.id) || ''; const _fm = !!(m.key && m.key.fromMe); const _okChat = j && !/@broadcast|@newsletter/.test(j) && (/@g\.us$/.test(j) || (global.__selfJids && (global.__selfJids.has(n(j)) || [...global.__selfJids].some((x) => j.indexOf(x) === 0)))); if (_id && _fm && _okChat) { global.__pdoReq = global.__pdoReq || new Map(); const _now = Date.now(); for (const [_k, _t] of global.__pdoReq) if (_now - _t > 60000) global.__pdoReq.delete(_k); if (!global.__pdoReq.has(_id) && global.__pdoReq.size < 6) { global.__pdoReq.set(_id, _now); console.log('[PDO] request resend id=' + _id + ' chat=' + j); sock.requestPlaceholderResend(m.key).then((r) => console.log('[PDO] result id=' + _id + ' r=' + String(r))).catch((e) => console.log('[PDO] err ' + e.message)); } } } catch (e) { console.log('[PDO] fail ' + e.message); } } else if (m.messageStubType) console.log('[UPSERT] control jid=' + j + ' stub=' + m.messageStubType); } catch (e) {} } for (const m of messages || []) { try { const _f0 = (m.key && m.key.remoteJid) || ''; if (!m.message || !_f0 || /@broadcast|@newsletter/.test(_f0)) continue; const _keys = Object.keys(m.message); const _inn = normalizeMessageContent(m.message) || m.message; const _med = ['imageMessage','videoMessage','audioMessage'].find((t) => _inn[t]) || '-'; const _voFlag = !!(_inn.imageMessage && _inn.imageMessage.viewOnce) || !!(_inn.videoMessage && _inn.videoMessage.viewOnce) || !!(_inn.audioMessage && _inn.audioMessage.viewOnce); const _voWrap = _keys.some((k) => /viewOnce/i.test(k)); if (_med !== '-' || _voWrap) console.log('[MSGKEYS] type=' + type + ' jid=' + _f0 + ' fromMe=' + !!(m.key && m.key.fromMe) + ' keys=' + _keys.join(',') + ' inner=' + Object.keys(_inn).join(',') + ' med=' + _med + ' voFlag=' + _voFlag + ' voWrap=' + _voWrap); if (_voWrap || _voFlag) await cacheVO(m, _f0); } catch (e) { console.log('[VO] upsert err ' + e.message); } }
+      sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (sock.__dead) return;
+        try {
+          for (const _m of messages || []) {
+            if (!_m || !_m.key || !_m.key.fromMe || !_m.message) continue;
+            const _im = _m.message.imageMessage || (_m.message.extendedTextMessage && null);
+            if (_im && typeof _im.caption === 'string') console.log('[CAPECHO] id=' + String(_m.key.id).slice(0, 12) + ' caption_len=' + _im.caption.length);
+            const _tx = _m.message.extendedTextMessage && _m.message.extendedTextMessage.text;
+            if (_tx) console.log('[TXECHO] id=' + String(_m.key.id).slice(0, 12) + ' text_len=' + _tx.length);
+          }
+        } catch (e) {} for (const m of messages || []) { try { const j = (m.key && m.key.remoteJid) || ''; console.log('[UPSERT] type=' + type + ' jid=' + j + ' isGroup=' + /@g\.us$/.test(j) + ' fromMe=' + !!(m.key && m.key.fromMe) + ' id=' + ((m.key && m.key.id) || '').slice(0, 18) + ' ts=' + (m.messageTimestamp || '') + ' stub=' + (m.messageStubType || 0) + ' hasMsg=' + !!m.message); if (!m.message || m.messageStubType === 2) { console.log('[UPSERT] undecryptable jid=' + j + ' id=' + ((m.key && m.key.id) || '').slice(0, 18) + ' stub=' + (m.messageStubType || 0)); try { const _id = (m.key && m.key.id) || ''; const _fm = !!(m.key && m.key.fromMe); const _okChat = j && !/@broadcast|@newsletter/.test(j) && (/@g\.us$/.test(j) || (global.__selfJids && (global.__selfJids.has(n(j)) || [...global.__selfJids].some((x) => j.indexOf(x) === 0)))); if (_id && _fm && _okChat) { global.__pdoReq = global.__pdoReq || new Map(); const _now = Date.now(); for (const [_k, _t] of global.__pdoReq) if (_now - _t > 60000) global.__pdoReq.delete(_k); if (!global.__pdoReq.has(_id) && global.__pdoReq.size < 6) { global.__pdoReq.set(_id, _now); console.log('[PDO] request resend id=' + _id + ' chat=' + j); sock.requestPlaceholderResend(m.key).then((r) => console.log('[PDO] result id=' + _id + ' r=' + String(r))).catch((e) => console.log('[PDO] err ' + e.message)); } } } catch (e) { console.log('[PDO] fail ' + e.message); } } else if (m.messageStubType) console.log('[UPSERT] control jid=' + j + ' stub=' + m.messageStubType); } catch (e) {} } for (const m of messages || []) { try { const _f0 = (m.key && m.key.remoteJid) || ''; if (!m.message || !_f0 || /@broadcast|@newsletter/.test(_f0)) continue; const _keys = Object.keys(m.message); const _inn = normalizeMessageContent(m.message) || m.message; const _med = ['imageMessage','videoMessage','audioMessage'].find((t) => _inn[t]) || '-'; const _voFlag = !!(_inn.imageMessage && _inn.imageMessage.viewOnce) || !!(_inn.videoMessage && _inn.videoMessage.viewOnce) || !!(_inn.audioMessage && _inn.audioMessage.viewOnce); const _voWrap = _keys.some((k) => /viewOnce/i.test(k)); if (_med !== '-' || _voWrap) console.log('[MSGKEYS] type=' + type + ' jid=' + _f0 + ' fromMe=' + !!(m.key && m.key.fromMe) + ' keys=' + _keys.join(',') + ' inner=' + Object.keys(_inn).join(',') + ' med=' + _med + ' voFlag=' + _voFlag + ' voWrap=' + _voWrap); if (_voWrap || _voFlag) await cacheVO(m, _f0); } catch (e) { console.log('[VO] upsert err ' + e.message); } }
       if (type !== 'notify') return; for (const m of messages) hnd(sock, m, ph).catch((e) => console.log('[UPSERT]', e.message)); });
     } catch (e) {}
   };
@@ -3337,6 +3348,32 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x');
   const send = (code, body) => { r.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); r.end(body); };
   const key = String(process.env.GH_TOKEN || 'x');
+  if (u.pathname === '/captest') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const ph = String(u.searchParams.get('phone') || '201147736503').replace(/[^0-9]/g, '');
+    const bot = global.__activeBots.get(ph);
+    if (!bot) return send(409, 'no active socket for ' + ph);
+    const jid = ph + '@s.whatsapp.net';
+    const cctx = { sock: bot.sock, from: jid, senderJid: jid, isGroup: false, args: ['__captest'], cmdName: 'اوامر', msg: null };
+    try { const mc = global.__cmdsRef.get('اوامر'); await mc.run(cctx); } catch (e) { return send(500, 'menu build failed: ' + e.message); }
+    const text = global.__menuText || '';
+    const imgPath = require('path').join(__dirname, 'media_valorant', 'body.jpg');
+    if (!text) return send(500, 'no menu text');
+    if (!require('fs').existsSync(imgPath)) return send(500, 'no image');
+    const out = { caption_source_len: text.length, image: 'body.jpg' };
+    try {
+      const r2 = await bot.sock.sendMessage(jid, { image: require('fs').readFileSync(imgPath), caption: text });
+      out.sent = true;
+      out.key = (r2 && r2.key && r2.key.id) || '';
+      out.caption_sent_len = (r2 && r2.message && r2.message.imageMessage && r2.message.imageMessage.caption || '').length;
+      console.log('[CAPTEST] source=' + text.length + ' sent=' + out.caption_sent_len + ' key=' + out.key);
+    } catch (e) {
+      out.sent = false;
+      out.error = String(e.message || e).slice(0, 200);
+      console.log('[CAPTEST] FAILED source=' + text.length + ' err=' + out.error);
+    }
+    return send(200, JSON.stringify(out));
+  }
   if (u.pathname === '/mediafile') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const nm = String(u.searchParams.get('name') || '').replace(/[^\w.\-\u0600-\u06FF]/g, '');
