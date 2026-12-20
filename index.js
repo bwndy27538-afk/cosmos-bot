@@ -1615,6 +1615,20 @@ function createBot(C) {
     console.log('[MUSIC] ar=' + (_isAr ? 1 : 0) + ' sources=' + (_isAr ? 'audius,soundcloud' : 'audius,soundcloud,archive,hearthis'));
     console.log('[MUSIC] search done in ' + (Date.now() - _t0) + 'ms groups=' + _all.map((g) => g.length).join('/'));
     for (const g of _all) cands.push(...g);
+    // If Audius found nothing but another source found the right title, search Audius with that title:
+    // SoundCloud's HLS download crashes ffmpeg on this host, so Audius must be tried with a real title.
+    try {
+      const _audN = (_all[0] || []).length;
+      const _otherTitle = (cands.find((t) => t.kind !== 'audius' && t.title) || {}).title;
+      if (!_audN && _otherTitle) {
+        const _a3 = await audSearch(_otherTitle).catch(() => []);
+        if (_a3.length) {
+          const _ranked3 = mergeRank(_a3, _otherTitle).filter((t) => t.score >= 0.5).slice(0, 3).map((t) => ({ ...t, kind: 'audius' }));
+          cands.unshift(..._ranked3);
+          console.log('[MUSIC] audius retry by title="' + _otherTitle + '" got=' + _ranked3.length);
+        } else console.log('[MUSIC] audius retry by title="' + _otherTitle + '" got=0');
+      }
+    } catch (e) { console.log('[MUSIC] audius retry err ' + e.message); }
     const SORD = { audius: 0, archive: 1, hearthis: 2, soundcloud: 3 };
     cands.sort((x, y) => ((SORD[x.kind] || 0) - (SORD[y.kind] || 0)) || (y.score - x.score));
     let good = cands.filter((t) => t.score >= 0.35).slice(0, 5);
@@ -1645,6 +1659,7 @@ function createBot(C) {
       if (t.dur && Math.abs(real - t.dur) > tol) { console.log('[MUSIC] dur mismatch ' + t.kind + ' file=' + Math.round(real) + ' stated=' + t.dur); try { fs.unlinkSync(out); } catch (e) {} continue; }
       pick = t; file = out; dur = real; break;
     }
+    if (!pick) console.log('[MUSIC] all candidates failed to download, trying fallback by title');
     if (!pick) {
       const _alts = cands.filter((t) => t.kind !== 'audius' && t.title).slice(0, 3).map((t) => t.title);
       for (const _at of _alts) {
