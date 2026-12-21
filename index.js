@@ -3732,7 +3732,9 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
       const dir = require('path').join(__dirname, 'assets', 'cmdimg');
       const all = require('fs').readdirSync(dir).map((f) => f.replace(/\.jpg$/, ''));
       const prio = ['اغنيه', 'قران', 'حاله', 'تست', 'ضحك', 'تريكه', 'كويز', 'نرد', 'حظ', 'انمي', 'صوره', 'ستيكر', 'مجال', 'زخرفه', 'ترجم', 'وقت', 'تاريخ', 'معركه', 'قرعه', 'اسرع', 'كلمه', 'سلسله', 'تصويت', 'نتيجه', 'توب', 'نقاط', 'رتبتي', 'حسابي', 'يومي', 'حظي', 'نسبه_الحب', 'لو_خيروك', 'هل_تعلم', 'قصه', 'شعر', 'حكمه', 'اقتباس', 'صراحه', 'همسه', 'جراه', 'اذكار', 'دعاء', 'تسبيح', 'مواقيت', 'حديث_شريف', 'فتوى', 'تفسير_سوره', 'تحميل_يوتيوب_فيديو', 'تحميل_فيسبوك', 'تحميل_تيك_توك', 'فيد_مجال', 'صوت_مجال', 'حمايه_البوت', 'قفل', 'فتح', 'طرد', 'ترقيه', 'منشن', 'بث', 'كالي', 'فحص_بورت'];
-      const order = prio.filter((x) => all.includes(x)).concat(all.filter((x) => !prio.includes(x)).sort());
+      const adir = require('path').join(__dirname, 'assets', 'anime');
+      const have = require('fs').existsSync(adir) ? new Set(require('fs').readdirSync(adir).map((f) => f.replace(/\.jpg$/, ''))) : new Set();
+      const order = prio.filter((x) => all.includes(x) && !have.has(x)).concat(all.filter((x) => !prio.includes(x) && !have.has(x)).sort());
       global.__animeMap = global.__animeMap || new Map();
       global.__anime = { on: true, order: order, i: 0, done: 0, fail: 0, cur: '', lastErr: '', busy: false, startedAt: Date.now(), until: Date.now() + mins * 60000 };
       console.log('[ANIME] queue on n=' + order.length + ' minutes=' + mins);
@@ -3882,9 +3884,9 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
   send(200, 'ok bots=' + global.__activeBots.size + ' up=' + Math.floor(process.uptime()));
 }).listen(process.env.PORT, () => logOK('HTTP health on ' + process.env.PORT)); } catch (e) {} }
 // per-command anime art queue: one image per ~46s (free tier limit), saved to the repo as it lands
-const ANIME_STYLE = ', anime style, cel shading, vibrant colors, clean lines, detailed background, no text, no watermark, no letters';
+const ANIME_STYLE = ', anime style, cel shading, vibrant colors, clean lines, detailed background, fully clothed in modest everyday clothing, wholesome and family friendly, safe for work, no text, no watermark, no letters';
 const ANIME_PROMPTS = [
-  [['اغنيه', 'صوت', 'مجال', 'يوتيوب'], 'a cheerful anime girl with headphones singing into a microphone on a neon stage, music notes floating'],
+  [['اغنيه', 'صوت', 'مجال', 'يوتيوب'], 'a cheerful anime girl with headphones singing into a microphone on a neon stage, music notes floating, modest clothing'],
   [['قران', 'اذكار', 'دعاء', 'تسبيح', 'فتوى', 'تفسير', 'مواقيت', 'اسماء_الله', 'حديث', 'قصص_الانبياء'], 'a serene anime scene of a glowing mosque with a crescent moon and stars, prayer beads in the foreground, peaceful night sky'],
   [['فيديو', 'فيسبوك', 'تيك_توك', 'تحميل'], 'an anime character happily downloading files, glowing arrows and folders floating around, cyberpunk room'],
   [['ستيكر', 'استيكر'], 'a cute chibi anime character peeling a sticker off a glowing sheet, pastel colors'],
@@ -3894,7 +3896,7 @@ const ANIME_PROMPTS = [
   [['لعبه', 'معركه', 'تحدي', 'اسرع', 'كلمه', 'سلسله', 'تصويت', 'نتيجه', 'حجره', 'مين'], 'anime friends playing a fast party game with a game controller and scoreboard, energetic action lines'],
   [['كويز', 'تخمين', 'حزورات', 'ذكاء', 'هل_تعلم', 'معرفه', 'لغز'], 'an anime girl thinking with a glowing question mark above her head, floating puzzle pieces, quiz show lights'],
   [['ضحك', 'تريكه', 'شخر', 'نكته', 'مثل'], 'anime characters laughing out loud together, comic sparkles and sweat drops, bright colors'],
-  [['نسبه', 'زواج', 'حب'], 'two anime characters blushing under a pink sky with floating hearts, romantic comedy mood'],
+  [['نسبه', 'زواج', 'حب'], 'two cute anime characters standing apart shyly under a pink sky with floating hearts, wholesome romantic comedy mood, fully clothed'],
   [['توب', 'رتبتي', 'الالقاب', 'الرتب', 'نقاط', 'مستواي', 'شحنه', 'متجر', 'احصائياتي', 'حسابي', 'يومي'], 'an anime hero holding a glowing trophy on a podium, level-up effects and coins'],
   [['حمايه', 'قفل', 'منع', 'طرد', 'تحذير', 'مسح_محادثات'], 'an anime guardian knight with a glowing shield protecting a floating server, magical barrier'],
   [['كالي', 'هاكر', 'ثغرات', 'بورت', 'فحص_موقع', 'تتبع_ايبي', 'معلومات_الايبي', 'تشفير', 'فحص_شبكه', 'ايفي'], 'an anime hacker in a hoodie surrounded by glowing code screens in a dark room, cyberpunk'],
