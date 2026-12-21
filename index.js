@@ -3717,6 +3717,13 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     if (q) { const re = new RegExp(q); lines = (global.__ring || []).filter((x) => re.test(x)).slice(-n); }
     return send(200, JSON.stringify({ n: lines.length, total: (global.__ring || []).length, lines: lines }));
   }
+  if (u.pathname === '/animeimg') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const cmd = String(u.searchParams.get('cmd') || '').trim();
+    const buf = global.__animeMap && global.__animeMap.get(cmd);
+    if (!buf) return send(404, 'no anime art for ' + cmd);
+    return send(200, buf, 'image/jpeg');
+  }
   if (u.pathname === '/animeq') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const A = global.__anime || {};
@@ -3924,16 +3931,17 @@ try {
       const r = await fetch(url, { signal: AbortSignal.timeout(150000) });
       if (!r.ok) {
         const body = await r.text().catch(() => '');
-        A.lastErr = 'http ' + r.status + ' ' + String(body).slice(0, 90);
-        if (r.status === 402) { console.log('[ANIME] rate limited on ' + cmd + ', waiting'); return; }
-        A.fail++; A.i++;
-        console.log('[ANIME] fail ' + cmd + ' ' + A.lastErr);
+        A.lastErr = 'http ' + r.status + ' ' + String(body).slice(0, 160);
+        A.tries = (A.tries || 0) + 1;
+        if (A.tries < 4) { console.log('[ANIME] retry ' + cmd + ' try=' + A.tries + ' ' + A.lastErr); return; }
+        A.tries = 0; A.fail++; A.i++;
+        console.log('[ANIME] fail ' + cmd + ' after 4 tries: ' + A.lastErr);
         return;
       }
       const buf = Buffer.from(await r.arrayBuffer());
       if (buf.length < 9000) { A.fail++; A.i++; A.lastErr = 'tiny ' + buf.length; console.log('[ANIME] tiny image for ' + cmd + ' ' + buf.length); return; }
       global.__animeMap.set(cmd, buf);
-      A.done++; A.i++; A.lastErr = '';
+      A.done++; A.i++; A.lastErr = ''; A.tries = 0;
       console.log('[ANIME] ok cmd=' + cmd + ' bytes=' + buf.length + ' done=' + A.done + '/' + A.order.length);
       try { await ghPut('assets/anime/' + cmd + '.jpg', buf, 'anime art: ' + cmd); } catch (e) { console.log('[ANIME] repo save failed ' + cmd + ' ' + e.message); }
     } catch (e) {
