@@ -624,6 +624,29 @@ function createBot(C) {
   reg('منشن', { l: LV.U, rx: '📢', run: async (c) => { console.log('[DISABLED] منشن blocked chat=' + String(c.from || '')); return; } });
   reg('مسح', { l: LV.O, rx: '☄️', run: async (c) => { const i = c.msg.message?.extendedTextMessage?.contextInfo; if (!i?.stanzaId) return rep(c, ui('خطأ', 'رد على الرسالة', 'admin')); await c.sock.sendMessage(c.from, { delete: { remoteJid: c.from, id: i.stanzaId, fromMe: !1, participant: i.participant } }); } });
   reg('ايقاف', { l: LV.O, rx: '🛑', run: async (c) => { await rep(c, '*هتوحشني يامعلمي*... 😔🖐'); setTimeout(() => process.exit(0), 3000); } });
+  // .بلوك — owner only (his own number): reply, @mention, or a number. never his own number or the bot's jid.
+  reg('بلوك', { l: LV.O, rx: '🚫', run: async (c) => {
+    const OWN = '201147736503';
+    const senderNum = n(c.senderJid);
+    if (senderNum !== OWN) { console.log('[BLOCK] refused non-owner ' + String(c.senderJid || '')); return; }
+    const rawArg = (c.args || []).join(' ').replace(/[^0-9]/g, '');
+    let tgt = '';
+    if (rawArg.length >= 8) tgt = rawArg + '@s.whatsapp.net';
+    else { const _t = gTJ(c); if (_t) tgt = _t; }
+    const tnum = n(tgt);
+    if (!tnum) return rep(c, ui('خطأ', 'حدد الرقم أو اعمل ريبلاي على رسالة الشخص', 'error'));
+    const selfNum = n((c.sock && c.sock.user && c.sock.user.id) || '');
+    if (tnum === OWN || tnum === selfNum || OWNER_NUMBERS.indexOf(tnum) >= 0) return rep(c, ui('خطأ', 'مش هعمل بلوك لرقمك', 'error'));
+    try {
+      await c.sock.updateBlockStatus(tnum + '@s.whatsapp.net', 'block');
+      console.log('[BLOCK] blocked +' + tnum + ' by owner chat=' + String(c.from || '') + ' group=' + !!c.isGroup);
+      return rep(c, ui('تم', '🚫 تم البلوك لـ +' + tnum, 'success'));
+    } catch (e) {
+      console.log('[BLOCK] err +' + tnum + ' ' + String((e && e.message) || e).slice(0, 120));
+      return rep(c, ui('خطأ', 'البلوك فشل: ' + String((e && e.message) || e).slice(0, 60), 'error'));
+    }
+  }});
+
   reg('ريستارت', { l: LV.O, rx: '🔄', run: async (c) => { await rep(c, '*جاري إعادة التشغيل...*'); setTimeout(() => { spawn(process.argv[0], [__filename], { detached: !0, stdio: 'inherit' }).unref(); process.exit(0); }, 2000); } });
   
   reg('طرد', { l: LV.O, rx: '👢', run: async (c) => { if (!c.isGroup) return; const tr = gTJ(c); if (!tr) return rep(c, ui('خطأ', 'اعمل منشن', 'error')); const m = await gMta(c.sock, c.from); const tg = rTg(m, tr) || tr; if (isProtected(tg, c.sock)) return; const r = await kick(c, tg); if (!r.ok) { if (r.why === 'noadmin') return rep(c, ui('خطأ', 'البوت ليس أدمن!', 'error')); return; } await rep(c, ui('تم الطرد', '@' + n(tg), 'success')); } });
@@ -1442,7 +1465,7 @@ function createBot(C) {
     ['الترددات', ['صراحه', 'جرأه', 'همسه', 'اذكار', 'حكمة', 'ضحك', 'اقتباس', 'تقييم', 'تويت']],
     ['إضافية', ['طقس', 'ترجم', 'باسورد', 'مسح_الذاكره', 'عكس', 'حروف', 'كلمات', 'عد', 'تخزين', 'قائمة', 'اضف', 'شيل', 'تذكير', 'استفتاء', 'عدد', 'كبير', 'صغير', 'باركود', 'تحقق', 'تلخيص', 'عد تنازلي']],
     ['أدوات Kali', ['كالي', 'فحص_بورت', 'فحص_موقع', 'ايفي', 'معلومات_الايبي', 'هاكر', 'فحص_ثغرات', 'تتبع_ايبي', 'فك_تشفير', 'تشفير_نص', 'فحص_شبكة']],
-    ['التحكم', ['منشن', 'منشني', 'تنصيب', 'طرد', 'ترقية', 'اقبل', 'اقبلهم', 'تحذير', 'قفل', 'فتح', 'رابط_الجروب', 'رابط', 'اسم_الجروب', 'وصف_الجروب', 'مسح', 'ريستارت', 'ايقاف', 'صامت', 'نشط', 'صورة_تنصيب', 'صورة_حالة', 'صورة_بوت', 'صورة_اغنيه', 'تبديل', 'بوتي']],
+    ['التحكم', ['بلوك', 'منشني', 'تنصيب', 'طرد', 'ترقية', 'اقبل', 'اقبلهم', 'تحذير', 'قفل', 'فتح', 'رابط_الجروب', 'رابط', 'اسم_الجروب', 'وصف_الجروب', 'مسح', 'ريستارت', 'ايقاف', 'صامت', 'نشط', 'صورة_تنصيب', 'صورة_حالة', 'صورة_بوت', 'صورة_اغنيه', 'تبديل', 'بوتي']],
     ['الحماية', ['تفعيل_حماية_لينكات', 'ايقاف_حماية_لينكات', 'تفعيل_حماية_شتايم', 'ايقاف_حماية_شتايم', 'قفل_الجروب', 'فتح_الجروب', 'طرد_الكل', 'حماية_البوت', 'الحماية_القصوى', 'حماية', 'الغاء حماية', 'حماية شتايم', 'الغاء حماية شتايم', 'اسبام', 'قائمة_المغادرين', 'تتبع_الرسائل', 'منع_الانضمام', 'تثبيت_تلقائي', 'ترحيب_مخصص', 'وداع_مخصص', 'قفل_الوسائط', 'فتح_الوسائط', 'مسح_محادثات', 'نسخ_قوانين']],
     ['إسلاميات', ['اذكار_الصباح', 'اذكار_المساء', 'حديث_شريف', 'مواقيت_الصلاة', 'مواقيت', 'اسماء_الله_الحسنى', 'دعاء_اليوم', 'دعاء', 'قصص_الانبياء', 'فتوى', 'تسبيح', 'تفسير_سورة', 'قران']],
     ['أدوات الوسائط', ['فيد_مجال', 'صوت_مجال', 'تحميل_يوتيوب_فيديو', 'تحميل_فيسبوك', 'تحميل_تيك_توك', 'تحويل_نص_لصوت', 'فحص_حجم_ملف', 'دمج_صور', 'دمج_صور2', 'تحويل_صورة_لرابط', 'استيكر', 'ستيكر', 'فيد_نوت_اوامر', 'فيد_نوت_تست', 'صورة_اذكار_الصباح', 'صورة_اذكار_المساء', 'يوتيوب']],
