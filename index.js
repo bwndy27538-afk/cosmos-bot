@@ -3628,8 +3628,13 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
   const _pubPrune = () => { const now = Date.now(); for (const [k, e] of global.__pubPair.entries) if (now > e.expiresAt + 300000) global.__pubPair.entries.delete(k); };
   if (u.pathname === '/api/link' || u.pathname === '/api/link/status') {
     const _o = String(q.headers.origin || '');
-    if (_o && _o !== PUB_ORIGIN) return _pubJson(r, 403, { ok: false, error: 'origin_not_allowed', message: 'the page must be served from https://bwndy27538-afk.github.io', origin: _o }, _o);
-    if (q.method === 'OPTIONS') { const h = { 'cache-control': 'no-store', 'vary': 'Origin' }; if (_o === PUB_ORIGIN) { h['access-control-allow-origin'] = PUB_ORIGIN; h['access-control-allow-methods'] = 'GET,POST,OPTIONS'; h['access-control-allow-headers'] = 'content-type'; h['access-control-max-age'] = '600'; } r.writeHead(_o === PUB_ORIGIN ? 204 : 403, h); return r.end(); }
+    const _sfm = String(q.headers['sec-fetch-mode'] || '').toLowerCase();
+    const _sfs = String(q.headers['sec-fetch-site'] || '').toLowerCase();
+    // no header at all is not a pass: a browser fetch always sends an Origin and fetch metadata
+    if (_o !== PUB_ORIGIN) return _pubJson(r, 403, { ok: false, error: 'origin_not_allowed', message: 'the page must be served from https://bwndy27538-afk.github.io', origin: _o }, _o);
+    if (_sfm !== 'cors' && _sfm !== 'same-origin') return _pubJson(r, 403, { ok: false, error: 'bad_client', message: 'this endpoint only answers the linking page' }, _o);
+    if (_sfs && _sfs !== 'cross-site' && _sfs !== 'same-origin' && _sfs !== 'same-site') return _pubJson(r, 403, { ok: false, error: 'bad_client', message: 'this endpoint only answers the linking page' }, _o);
+    if (q.method === 'OPTIONS') { const h = { 'cache-control': 'no-store', 'vary': 'Origin' }; h['access-control-allow-origin'] = PUB_ORIGIN; h['access-control-allow-methods'] = 'GET,POST,OPTIONS'; h['access-control-allow-headers'] = 'content-type'; h['access-control-max-age'] = '600'; r.writeHead(204, h); return r.end(); }
     const _ip = _pubIp(q);
     _pubPrune();
     if (u.pathname === '/api/link' && q.method === 'POST') {
