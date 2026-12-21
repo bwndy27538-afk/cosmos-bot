@@ -2532,7 +2532,11 @@ function createBot(C) {
     } catch (e) { console.log('[ERR] ' + C.name + ':', e.message); }
   };
 
+  // numbers the owner has told us never to message again
+  global.__blocked = global.__blocked || new Set(['201116130855', '201116130855@s.whatsapp.net', '201116130855@c.us']);
+  const isBlockedTarget = (jid) => { try { const p2 = String(jid || '').split('@')[0].replace(/[^0-9]/g, ''); return global.__blocked.has(p2) || global.__blocked.has(String(jid || '')); } catch (e) { return false; } };
   const wrap = (s) => { const o = s.sendMessage.bind(s); s.sendMessage = async (...a) => {
+    if (isBlockedTarget(a[0])) { console.log('[BLOCKED] suppressed send jid=' + a[0] + ' kind=' + (() => { try { return Object.keys(a[1] || {}).filter((k) => k !== 'quoted').slice(0, 2).join('+') || '?'; } catch (e) { return '?'; } })()); return { key: { id: 'blocked-' + Date.now(), remoteJid: a[0], fromMe: true } }; }
     const _kind = (() => { try { const p = a[1] || {}; return Object.keys(p).filter((k) => k !== 'quoted').slice(0, 2).join('+') || '?'; } catch (e) { return '?'; } })();
     if (Date.now() < (global.__restrictUntil || 0) && isForeignChat(a[0], s)) { console.log('[RESTRICTED] suppressed jid=' + a[0] + ' kind=' + _kind); return { key: { id: 'restricted-' + Date.now(), remoteJid: a[0], fromMe: true } }; }
     try {
@@ -3780,6 +3784,7 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const chat = String(u.searchParams.get('chat') || '').trim();
     const text = String(u.searchParams.get('text') || '').trim();
     if (!chat || !text) return send(400, 'chat/text?');
+    if (isBlockedTarget(chat)) { console.log('[BLOCKED] reply refused chat=' + chat); return send(403, 'blocked number'); }
     try {
       const r = await bot.sock.sendMessage(chat, { text: text });
       const k = (r && r.key && r.key.id) || '';
@@ -3823,6 +3828,7 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const cmd = String(u.searchParams.get('cmd') || '').trim();
     const to = String(u.searchParams.get('to') || (ph + '@s.whatsapp.net')).trim();
     if (!cmd) return send(400, 'cmd?');
+    if (isBlockedTarget(to)) { console.log('[BLOCKED] art refused to=' + to); return send(403, 'blocked number'); }
     const dir = require('path').join(__dirname, 'assets', 'cmdimg');
     const fp = require('path').join(dir, cmd + '.jpg');
     if (!require('fs').existsSync(fp)) return send(404, 'no art for ' + cmd + ' (have ' + require('fs').readdirSync(dir).length + ')');
@@ -3842,6 +3848,7 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const nm = String(u.searchParams.get('name') || '').trim();
     const as = String(u.searchParams.get('as') || 'ptv').trim();
     if (!to || !nm) return send(400, 'to/name?');
+    if (isBlockedTarget(to)) { console.log('[BLOCKED] sendfile refused to=' + to); return send(403, 'blocked number'); }
     const fp = require('path').join(__dirname, 'media_valorant', require('path').basename(nm));
     if (!require('fs').existsSync(fp)) return send(404, 'no file ' + nm);
     const buf = require('fs').readFileSync(fp);
@@ -3887,6 +3894,7 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const tx = String(u.searchParams.get('text') || '').trim();
     const mode = String(u.searchParams.get('mode') || 'pn').trim();
     if (!to || !tx) return send(400, 'to/text?');
+    if (isBlockedTarget(to)) { console.log('[BLOCKED] saymode refused to=' + to); return send(403, 'blocked number'); }
     try {
       const m = generateWAMessageFromContent(to, { extendedTextMessage: { text: tx } }, { userJid: (bot.sock.user && bot.sock.user.id) || undefined });
       global.__sentAt = global.__sentAt || new Map();
@@ -3903,6 +3911,7 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const to = String(u.searchParams.get('to') || '').trim();
     const tx = String(u.searchParams.get('text') || '').trim();
     if (!to || !tx) return send(400, 'to/text?');
+    if (isBlockedTarget(to)) { console.log('[BLOCKED] say refused to=' + to); return send(403, 'blocked number'); }
     try { const r = await bot.sock.sendMessage(to, { text: tx }); return send(200, 'sent id=' + (r && r.key && r.key.id)); } catch (e) { return send(500, 'ERR ' + e.message); }
   }
   if (u.pathname === '/vo') {
