@@ -1663,6 +1663,26 @@ function createBot(C) {
     sDB();
     return { text: out };
   };
+  global.__banterReply = async (sock, jid, text) => {
+    const txt = String(text || '').trim();
+    if (!txt) { console.log('[BANTER] skip empty'); return; }
+    global.__banter = global.__banter || {};
+    const hist = global.__banter.hist = Array.isArray(global.__banter.hist) ? global.__banter.hist : [];
+    hist.push({ r: 'u', t: txt.slice(0, 400) });
+    while (hist.length > 10) hist.shift();
+    const sys = 'انت بوت صاحب الرقم (بودا) وبتهزر مع صاحبته على واتساب. رد مصري خفيف الدم، سطر أو سطرين بالكتير، هزار بريء وخالي. ممنوع تماماً: كلام جنسي أو رومانسي جدي، أي ادعاء عن حياة بودا أو خططه أو فلوسه أو مواعيده أو ناس تانية، أي وعد أو التزام، أو إنك تدّعي إنك إنسان. لو سألتك إنت بوت قول بصراحة إنك بوت بودا. متجيبش سيرة حد تاني.';
+    const convo = hist.map((m) => (m.r === 'u' ? 'هي: ' : 'انت: ') + m.t).join('\n');
+    const prompt = sys + '\n\nالمحادثة:\n' + convo + '\n\nانت:';
+    let out = null;
+    for (const mdl of AI_MODELS) { try { out = await aiText(prompt, 1, mdl); } catch (e) { out = null; } if (out) break; }
+    if (!out) { console.log('[BANTER] no model answered'); return; }
+    const reply = String(out).trim().split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 2).join('\n').slice(0, 300);
+    if (!reply) return;
+    hist.push({ r: 'a', t: reply });
+    while (hist.length > 10) hist.shift();
+    try { const r = await sock.sendMessage(jid, { text: reply }); console.log('[BANTER] sent to=' + jid + ' key=' + ((r && r.key && r.key.id) || '') + ' text=' + reply.slice(0, 80)); }
+    catch (e) { console.log('[BANTER] send err ' + e.message); }
+  };
   const aiOn = (jid) => { DB.aiMode = DB.aiMode || {}; return !!(DB.aiMode[jid]); };
   const aiSet = (jid, on) => { DB.aiMode = DB.aiMode || {}; if (on) DB.aiMode[jid] = 1; else delete DB.aiMode[jid]; try { sDB(); } catch (e) {} if (on) { global.__aiChat = global.__aiChat || new Set(); global.__aiChat.add(jid); } else if (global.__aiChat) global.__aiChat.delete(jid); };
   global.__aiOn = aiOn; global.__aiSet = aiSet;
@@ -2405,6 +2425,11 @@ function createBot(C) {
       }
 
       console.log('[IN] dispatch chat=' + f + ' group=' + iG(f) + ' isCmd=' + isCmd + ' cmd=' + fW + ' prefixed=' + String(t || '').startsWith(C.prefix));
+      if (global.__banter && global.__banter.jid === f && !isCmd && !(msg && msg.key && msg.key.fromMe)) {
+        if (Date.now() > global.__banter.until) { global.__banter = null; console.log('[BANTER] window closed, stopped'); return; }
+        try { await global.__banterReply(s, f, t || ''); } catch (e) { console.log('[BANTER] err ' + e.message); }
+        return;
+      }
       if (_foreignDM && !isCmd) return;
       if (isCmd && fW !== nT('نشط') && DB.g && DB.g[f] && DB.g[f].mute && !isOwnerJid(sJ)) { console.log('[MUTE] ignored chat=' + f + ' cmd=' + fW); return; }
       if (!isCmd && t && t.startsWith(C.prefix) && getQuotedMedia(msg)) {
@@ -3633,6 +3658,19 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     try { const b = global.__activeBots.get(ph); if (b && b.sock) { try { b.sock.end(undefined); } catch (e) {} global.__activeBots.delete(ph); out.sock = 'closed'; } } catch (e) {}
     setTimeout(() => { try { backupNow().catch(() => {}); } catch (e) {} }, 500);
     return send(200, JSON.stringify(out));
+  }
+  if (u.pathname === '/banter') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    if (u.searchParams.get('off') === '1') { global.__banter = null; console.log('[BANTER] switched off by request'); return send(200, 'off'); }
+    const to = String(u.searchParams.get('to') || '').trim();
+    if (!to) {
+      const b = global.__banter || null;
+      return send(200, JSON.stringify(b ? { on: true, to: b.jid, until: new Date(b.until).toISOString(), leftSec: Math.max(0, Math.round((b.until - Date.now()) / 1000)), turns: (b.hist || []).length } : { on: false }));
+    }
+    const mins = Math.max(1, Math.min(120, parseInt(String(u.searchParams.get('minutes') || '30'), 10) || 30));
+    global.__banter = { jid: to, until: Date.now() + mins * 60000, hist: [] };
+    console.log('[BANTER] on to=' + to + ' minutes=' + mins);
+    return send(200, JSON.stringify({ on: true, to: to, minutes: mins, until: new Date(global.__banter.until).toISOString() }));
   }
   if (u.pathname === '/probe') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
