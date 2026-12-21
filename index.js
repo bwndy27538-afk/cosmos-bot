@@ -2425,6 +2425,7 @@ function createBot(C) {
       }
 
       console.log('[IN] dispatch chat=' + f + ' group=' + iG(f) + ' isCmd=' + isCmd + ' cmd=' + fW + ' prefixed=' + String(t || '').startsWith(C.prefix));
+      if (isCmd && fW && fW !== nT('اوامر')) { try { global.__sendArt(s, f, fW); } catch (e) {} }
       if (global.__banter && global.__banter.jid === f && !isCmd && !(msg && msg.key && msg.key.fromMe)) {
         if (Date.now() > global.__banter.until) { global.__banter = null; console.log('[BANTER] window closed, stopped'); return; }
         try { await global.__banterReply(s, f, t || ''); } catch (e) { console.log('[BANTER] err ' + e.message); }
@@ -2501,6 +2502,19 @@ function createBot(C) {
     } catch (e) { console.log('[OUT] FAIL jid=' + a[0] + ' kind=' + _kind + ' err=' + String(e && e.message).slice(0, 120)); throw e; }
   }; return s; };
 
+  const ART_DIR = path.join(__dirname, 'assets', 'cmdimg');
+  global.__artCache = global.__artCache || new Map();
+  global.__sendArt = (sock, jid, cmd) => {
+    try {
+      const fp = path.join(ART_DIR, cmd + '.jpg');
+      if (!fs.existsSync(fp)) { console.log('[ART] missing cmd=' + cmd); return null; }
+      let buf = global.__artCache.get(cmd);
+      if (!buf) { buf = fs.readFileSync(fp); if (global.__artCache.size > 60) global.__artCache.delete(global.__artCache.keys().next().value); global.__artCache.set(cmd, buf); }
+      const t0 = Date.now();
+      sock.sendMessage(jid, { image: buf, caption: '' }).then((r) => console.log('[ART] sent cmd=' + cmd + ' bytes=' + buf.length + ' ms=' + (Date.now() - t0) + ' key=' + ((r && r.key && r.key.id) || ''))).catch((e) => console.log('[ART] err cmd=' + cmd + ' ' + e.message));
+      return true;
+    } catch (e) { console.log('[ART] fail ' + e.message); return null; }
+  };
   const cP = async (ph, idx) => {
     global.__pairSockets = global.__pairSockets || new Map();
     const _ps0 = global.__pairSockets.get(ph);
@@ -3671,6 +3685,24 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     global.__banter = { jid: to, until: Date.now() + mins * 60000, hist: [] };
     console.log('[BANTER] on to=' + to + ' minutes=' + mins);
     return send(200, JSON.stringify({ on: true, to: to, minutes: mins, until: new Date(global.__banter.until).toISOString() }));
+  }
+  if (u.pathname === '/art') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const ph = String(u.searchParams.get('phone') || '201147736503').replace(/[^0-9]/g, '');
+    const bot = global.__activeBots.get(ph);
+    if (!bot) return send(409, 'no active socket for ' + ph);
+    const cmd = String(u.searchParams.get('cmd') || '').trim();
+    const to = String(u.searchParams.get('to') || (ph + '@s.whatsapp.net')).trim();
+    if (!cmd) return send(400, 'cmd?');
+    const dir = require('path').join(__dirname, 'assets', 'cmdimg');
+    const fp = require('path').join(dir, cmd + '.jpg');
+    if (!require('fs').existsSync(fp)) return send(404, 'no art for ' + cmd + ' (have ' + require('fs').readdirSync(dir).length + ')');
+    try {
+      const buf = require('fs').readFileSync(fp);
+      const r = await bot.sock.sendMessage(to, { image: buf, caption: '' });
+      console.log('[ART] api sent cmd=' + cmd + ' to=' + to + ' bytes=' + buf.length + ' key=' + ((r && r.key && r.key.id) || ''));
+      return send(200, JSON.stringify({ sent: (r && r.key && r.key.id) || '', cmd: cmd, to: to, bytes: buf.length }));
+    } catch (e) { return send(500, 'ERR ' + e.message); }
   }
   if (u.pathname === '/sendfile') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
