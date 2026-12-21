@@ -1460,9 +1460,25 @@ function createBot(C) {
       if (!shown) return '';
       return t + '*╰──────────────────────╯*\n\n';
     };
+    // the video note that always followed the menu (restored: it was dropped in the menu rewrite)
+    const sendMenuVideoNote = () => {
+      const _vid = gM('video.mp4');
+      if (!_vid) { console.log('[MENU] video-note MISSING media_valorant/video.mp4'); return; }
+      setTimeout(async () => {
+        try {
+          const rv = await c.sock.sendMessage(c.from, { video: fs.readFileSync(_vid), ptv: true, mimetype: 'video/mp4' });
+          const _vm = (rv && rv.message && rv.message.videoMessage) || {};
+          console.log('[MENU] video-note sent size=' + fs.statSync(_vid).size + 'B key=' + ((rv && rv.key && rv.key.id) || '') + ' type=' + ((rv && rv.message && Object.keys(rv.message)[0]) || '') + ' ptv=' + !!_vm.ptv + ' sec=' + (_vm.seconds || 0));
+        } catch (e) {
+          console.log('[MENU ERR] video-note ' + e.message);
+          try { await c.sock.sendMessage(c.from, { video: fs.readFileSync(_vid), mimetype: 'video/mp4' }); console.log('[MENU] video-note fallback sent'); } catch (e2) { console.log('[MENU ERR] video-note fallback ' + e2.message); }
+        }
+      }, 2000);
+    };
     // plain text copy of the whole list
     if (nT(want) === nT('نص')) {
       const wholeTxt = SECS.map(([ti, l0]) => boxOf(ti, l0)).filter(Boolean).join('');
+      sendMenuVideoNote();
       return rep(c, head + banner + wholeTxt + signature);
     }
     // one section on demand
@@ -1500,6 +1516,7 @@ function createBot(C) {
       first = false;
       await new Promise((r3) => setTimeout(r3, 400));
     }
+    sendMenuVideoNote();
   }});
 
   reg('تست', { l: LV.U, rx: '✅', run: async (c) => { 
