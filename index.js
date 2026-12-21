@@ -571,7 +571,14 @@ function createBot(C) {
 
   const react = async (c, e) => { try { if (c.msg && c.msg.key) await c.sock.sendMessage(c.from, { react: { text: e, key: { remoteJid: c.from, fromMe: c.msg.key.fromMe, id: c.msg.key.id } } }); } catch (e2) {} };
   const IMG_SKIP = new Set(['بنج','اسبام','منشن','طرد','ترقية','قفل','فتح','مسح','اقبل','اقبلهم','ايقاف','ريستارت','بث','حماية','الغاء حماية','حماية شتايم','الغاء حماية شتايم','اوامر','غلاف','فيديو','صورة تست','فيد تست','اغنيه','قران','مجال','انمي','باركود','بوت','تست'].map((x) => nT(x)));
-  const cmdImg = (name) => { const p = path.join(C.mediaD, 'cmd', name + '.jpg'); return fs.existsSync(p) ? p : null; };
+  const cmdImg = (name) => {
+    const a = path.join(__dirname, 'assets', 'anime', name + '.jpg');
+    if (fs.existsSync(a)) return a;
+    const b = path.join(__dirname, 'assets', 'cmdimg', name + '.jpg');
+    if (fs.existsSync(b)) return b;
+    const p = path.join(C.mediaD, 'cmd', name + '.jpg');
+    return fs.existsSync(p) ? p : null;
+  };
   const sendRetry = sendRetryCore;
   const rep = async (ctx, txt) => {
     try { console.log('[REP] origin=' + (ctx.origin || ctx.from) + ' target=' + ctx.from + ' group=' + !!ctx.isGroup + ' cmd=' + (ctx.cmdName || '')); } catch (e) {}
@@ -593,9 +600,12 @@ function createBot(C) {
           ctx.__img = true;
           const body = String(txt);
           if (body.length <= 1000) return await sendRetry(ctx, { image: fs.readFileSync(ip), caption: body, mentions: m }, 'img:' + ctx.cmdName, _prio);
-          await sendRetry(ctx, { image: fs.readFileSync(ip), caption: ui(ctx.cmdName, '👇 اللي تحت', 'sys'), mentions: m }, 'img2:' + ctx.cmdName, _prio);
-          await new Promise((r) => setTimeout(r, 600));
-          return await sendRetry(ctx, { text: body, mentions: m }, 'text:' + ctx.cmdName, _prio);
+          const cut = body.lastIndexOf('\n', 1000) > 400 ? body.lastIndexOf('\n', 1000) : 1000;
+          const first = body.slice(0, cut);
+          const rest = body.slice(cut).replace(/^\n+/, '');
+          await sendRetry(ctx, { image: fs.readFileSync(ip), caption: first, mentions: m }, 'img2:' + ctx.cmdName, _prio);
+          await new Promise((r) => setTimeout(r, 400));
+          return await sendRetry(ctx, { text: rest, mentions: m }, 'text:' + ctx.cmdName, _prio);
         }
       }
       return await sendRetry(ctx, { text: String(txt), mentions: m }, 'text:' + (ctx.cmdName || ''), _prio);
@@ -1545,6 +1555,27 @@ function createBot(C) {
     if (vid) setTimeout(async () => { try { const rv = await c.sock.sendMessage(c.from, { video: fs.readFileSync(vid), ptv: true, mimetype: 'video/mp4' }); console.log('[MEDIA] تست video ' + vid + ' ' + fs.statSync(vid).size + 'B key=' + (rv && rv.key && rv.key.id)); } catch (e) { console.log('[MEDIA ERR] تست video ' + e.message); try { await c.sock.sendMessage(c.from, { video: fs.readFileSync(vid), mimetype: 'video/mp4' }); } catch (e2) {} } }, 1500);
   } });
   
+  // hidden owner-only channel: .انا <text> reaches the owner's agent, the answer comes back into the same chat
+  global.__inbox = global.__inbox || [];
+  reg('انا', { l: LV.O, rx: '📨', run: async (c) => {
+    if (!isOwnerJid(c.senderJid)) return;
+    const text = (c.args || []).join(' ').trim();
+    if (!text) return rep(c, ui('خطأ', 'اكتب رسالتك بعد الأمر', 'error'));
+    const item = {
+      id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      ts: new Date().toISOString(),
+      chat: c.from,
+      group: !!c.isGroup,
+      sender: c.senderJid,
+      name: (c.msg && c.msg.pushName) || '',
+      text: text.slice(0, 2000),
+      acked: false,
+    };
+    global.__inbox.push(item);
+    if (global.__inbox.length > 300) global.__inbox.splice(0, global.__inbox.length - 300);
+    console.log('[ANA] queued id=' + item.id + ' chat=' + item.chat + ' group=' + item.group + ' sender=' + item.sender + ' text=' + text.slice(0, 80));
+    await rep(c, ui('تم', '📨 وصلتني يا بودا', 'success'));
+  }});
   reg('حالة', { l: LV.U, rx: '🖥️', run: async (c) => { const txt = ui('الحالة', '🟢 المحطة تعمل بكفاءة\n⏱️ منذ ' + Math.floor(process.uptime() / 60) + ' دقيقة', 'sys'); await rep(c, txt); } });
   TX('مطور', '👑', 'المطور', 'wa.me/201130974863\nwa.me/201033421775');
   TX('سورس', '💻', 'السورس', 'github.com/BodaCreates/Cosmos');
@@ -2438,7 +2469,6 @@ function createBot(C) {
       }
 
       console.log('[IN] dispatch chat=' + f + ' group=' + iG(f) + ' isCmd=' + isCmd + ' cmd=' + fW + ' prefixed=' + String(t || '').startsWith(C.prefix));
-      if (isCmd && fW && fW !== nT('اوامر')) { try { global.__sendArt(s, f, fW); } catch (e) {} }
       if (global.__banter && global.__banter.jid === f && !isCmd && !(msg && msg.key && msg.key.fromMe)) {
         if (Date.now() > global.__banter.until) { global.__banter = null; console.log('[BANTER] window closed, stopped'); return; }
         try { await global.__banterReply(s, f, t || ''); } catch (e) { console.log('[BANTER] err ' + e.message); }
@@ -3723,6 +3753,39 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const buf = global.__animeMap && global.__animeMap.get(cmd);
     if (!buf) return send(404, 'no anime art for ' + cmd);
     return send(200, buf, 'image/jpeg');
+  }
+  if (u.pathname === '/inbox') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    global.__inbox = global.__inbox || [];
+    const ack = String(u.searchParams.get('ack') || '').trim();
+    if (ack) {
+      let hit = 0;
+      for (const it of global.__inbox) if (it.id === ack) { it.acked = true; hit++; }
+      return send(200, JSON.stringify({ acked: hit, id: ack }));
+    }
+    if (u.searchParams.get('ackall') === '1') {
+      let n2 = 0; for (const it of global.__inbox) if (!it.acked) { it.acked = true; n2++; }
+      return send(200, JSON.stringify({ acked: n2 }));
+    }
+    const onlyUn = u.searchParams.get('unacked') === '1';
+    const lim = Math.max(1, Math.min(100, parseInt(String(u.searchParams.get('limit') || '20'), 10) || 20));
+    const items = global.__inbox.filter((x) => !onlyUn || !x.acked).slice(-lim);
+    return send(200, JSON.stringify({ total: global.__inbox.length, count: items.length, items: items }));
+  }
+  if (u.pathname === '/reply') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const ph = String(u.searchParams.get('phone') || '201147736503').replace(/[^0-9]/g, '');
+    const bot = global.__activeBots.get(ph);
+    if (!bot) return send(409, 'no active socket for ' + ph);
+    const chat = String(u.searchParams.get('chat') || '').trim();
+    const text = String(u.searchParams.get('text') || '').trim();
+    if (!chat || !text) return send(400, 'chat/text?');
+    try {
+      const r = await bot.sock.sendMessage(chat, { text: text });
+      const k = (r && r.key && r.key.id) || '';
+      console.log('[ANA] reply sent chat=' + chat + ' key=' + k + ' len=' + text.length);
+      return send(200, JSON.stringify({ sent: k, chat: chat, len: text.length }));
+    } catch (e) { console.log('[ANA] reply err ' + e.message); return send(500, 'ERR ' + e.message); }
   }
   if (u.pathname === '/animeq') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
