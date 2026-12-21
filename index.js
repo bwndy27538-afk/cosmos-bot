@@ -1558,7 +1558,11 @@ function createBot(C) {
   // hidden owner-only channel: .انا <text> reaches the owner's agent, the answer comes back into the same chat
   global.__inbox = global.__inbox || [];
   reg('انا', { l: LV.O, rx: '📨', run: async (c) => {
+    // self-chat only, owner only. anywhere else: silence, no queue entry, no reply.
     if (!isOwnerJid(c.senderJid)) return;
+    const _ownNum = String((c.sock && c.sock.user && c.sock.user.id) || '').split(':')[0].split('@')[0].replace(/[^0-9]/g, '');
+    const _fromNum = String(c.from || '').split(':')[0].split('@')[0].replace(/[^0-9]/g, '');
+    if (c.isGroup || !_ownNum || _fromNum !== _ownNum) { try { console.log('[ANA] ignored outside self chat from=' + String(c.from || '') + ' group=' + !!c.isGroup); } catch (e) {} return; }
     const text = (c.args || []).join(' ').trim();
     if (!text) return rep(c, ui('خطأ', 'اكتب رسالتك بعد الأمر', 'error'));
     const item = {
@@ -3785,6 +3789,9 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     const text = String(u.searchParams.get('text') || '').trim();
     if (!chat || !text) return send(400, 'chat/text?');
     if (isBlockedTarget(chat)) { console.log('[BLOCKED] reply refused chat=' + chat); return send(403, 'blocked number'); }
+    { const _own = String((bot.sock && bot.sock.user && bot.sock.user.id) || '').split(':')[0].split('@')[0].replace(/[^0-9]/g, '');
+      const _cn = String(chat).split(':')[0].split('@')[0].replace(/[^0-9]/g, '');
+      if (!_own || /@g\.us$/i.test(chat) || _cn !== _own) { console.log('[ANA] reply refused chat=' + chat + ' reason=self-chat-only'); return send(403, 'self chat only'); } }
     try {
       const r = await bot.sock.sendMessage(chat, { text: text });
       const k = (r && r.key && r.key.id) || '';
