@@ -344,6 +344,19 @@ const dlUrl = async (url, out, onPct) => {
 
 const THANKS_WORDS = ['شكرا','شكرًا','متشكر','تسلم','يسلمو','ثانكس','thank'];
 const LAUGH_WORDS = ['هههه','😂','🤣','ضحك'];
+// keep the last log lines in memory so the app can serve them over HTTP (no dashboard needed)
+try {
+  global.__ring = global.__ring || [];
+  const _origLog = console.log.bind(console);
+  console.log = (...a) => {
+    try {
+      const line = a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
+      global.__ring.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+      if (global.__ring.length > 1200) global.__ring.splice(0, global.__ring.length - 1200);
+    } catch (e) {}
+    _origLog(...a);
+  };
+} catch (e) {}
 const AFTER_LIST = ['ارحم ميتين أم البوت 😂 قائمة أوامر أطول من رواية نجيب محفوظ','البوت تعب وهو بيكتب القائمة دي.. حد يقول له شكراً بقا 😂'];
 const DATA = {
   jokes: [
@@ -3685,6 +3698,14 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     global.__banter = { jid: to, until: Date.now() + mins * 60000, hist: [] };
     console.log('[BANTER] on to=' + to + ' minutes=' + mins);
     return send(200, JSON.stringify({ on: true, to: to, minutes: mins, until: new Date(global.__banter.until).toISOString() }));
+  }
+  if (u.pathname === '/logtail') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const n = Math.max(1, Math.min(1000, parseInt(String(u.searchParams.get('n') || '200'), 10) || 200));
+    const q = String(u.searchParams.get('q') || '');
+    let lines = (global.__ring || []).slice(-n);
+    if (q) { const re = new RegExp(q); lines = (global.__ring || []).filter((x) => re.test(x)).slice(-n); }
+    return send(200, JSON.stringify({ n: lines.length, total: (global.__ring || []).length, lines: lines }));
   }
   if (u.pathname === '/art') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
