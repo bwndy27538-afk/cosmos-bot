@@ -3923,6 +3923,9 @@ try {
     if (!A || !A.on || A.busy) return;
     if (Date.now() > A.until) { A.on = false; console.log('[ANIME] window ended done=' + A.done + ' fail=' + A.fail); return; }
     if (A.i >= A.order.length) { A.on = false; console.log('[ANIME] queue finished done=' + A.done + ' fail=' + A.fail); return; }
+    global.__animeMap = global.__animeMap || new Map();
+    while (A.i < A.order.length && global.__animeMap.has(A.order[A.i])) A.i++;
+    if (A.i >= A.order.length) { A.on = false; console.log('[ANIME] queue finished (all present) done=' + A.done); return; }
     const cmd = A.order[A.i];
     A.busy = true; A.cur = cmd;
     try {
