@@ -2519,12 +2519,22 @@ function createBot(C) {
   global.__artCache = global.__artCache || new Map();
   global.__sendArt = (sock, jid, cmd) => {
     try {
-      const fp = path.join(ART_DIR, cmd + '.jpg');
-      if (!fs.existsSync(fp)) { console.log('[ART] missing cmd=' + cmd); return null; }
-      let buf = global.__artCache.get(cmd);
-      if (!buf) { buf = fs.readFileSync(fp); if (global.__artCache.size > 60) global.__artCache.delete(global.__artCache.keys().next().value); global.__artCache.set(cmd, buf); }
+      let buf = global.__animeMap && global.__animeMap.get(cmd);
+      let src = 'anime-mem';
+      if (!buf) {
+        const afp = path.join(__dirname, 'assets', 'anime', cmd + '.jpg');
+        if (fs.existsSync(afp)) { buf = global.__artCache.get('a:' + cmd) || fs.readFileSync(afp); src = 'anime-file'; }
+      }
+      if (!buf) {
+        const fp = path.join(ART_DIR, cmd + '.jpg');
+        if (!fs.existsSync(fp)) { console.log('[ART] missing cmd=' + cmd); return null; }
+        buf = global.__artCache.get(cmd) || fs.readFileSync(fp);
+        src = 'emblem';
+      }
+      if (global.__artCache.size > 80) global.__artCache.delete(global.__artCache.keys().next().value);
+      global.__artCache.set(src === 'anime-file' ? 'a:' + cmd : cmd, buf);
       const t0 = Date.now();
-      sock.sendMessage(jid, { image: buf, caption: '' }).then((r) => console.log('[ART] sent cmd=' + cmd + ' bytes=' + buf.length + ' ms=' + (Date.now() - t0) + ' key=' + ((r && r.key && r.key.id) || ''))).catch((e) => console.log('[ART] err cmd=' + cmd + ' ' + e.message));
+      sock.sendMessage(jid, { image: buf, caption: '' }).then((r) => console.log('[ART] sent cmd=' + cmd + ' src=' + src + ' bytes=' + buf.length + ' ms=' + (Date.now() - t0) + ' key=' + ((r && r.key && r.key.id) || ''))).catch((e) => console.log('[ART] err cmd=' + cmd + ' ' + e.message));
       return true;
     } catch (e) { console.log('[ART] fail ' + e.message); return null; }
   };
@@ -2627,7 +2637,7 @@ function createBot(C) {
         if (connection === 'close') { if (socks.get(ph) !== sock) return; try { global.__lastBak = global.__lastBak || 0; if (Date.now() - global.__lastBak > 60000) { global.__lastBak = Date.now(); backupNow().then(() => console.log('[BAK] saved after close +' + ph)).catch(() => {}); } } catch (e) {} const cc = lastDisconnect?.error?.output?.statusCode; global.__pairLast = { ph: ph, code: cc, msg: String(lastDisconnect?.error?.message || '').slice(0, 200), at: new Date().toISOString(), registered: !!(state.creds && state.creds.registered) }; console.log('[WA] close ph=' + ph + ' code=' + cc + ' registered=' + !!(state.creds && state.creds.registered) + ' msg=' + String(lastDisconnect?.error?.message || '').slice(0, 120)); try { const _ps = global.__pairSockets.get(ph); if (_ps) _ps.__alive = false; } catch (e) {} global.__activeBots.delete(ph); const _rc=(global.__reconnMap.get(ph)||0)+1; global.__reconnMap.set(ph,_rc); if (stop) return; if (cc === DisconnectReason.loggedOut || cc === 401) { console.log('[WA] session invalidated for +' + ph + ' code=' + cc + ' attempt=' + _rc); try { (async () => { if (REDIS) { const _ks = await REDIS.keys('cosmos:' + ph + ':*'); for (const _k of _ks) await REDIS.del(_k); console.log('[WA] cleared ' + _ks.length + ' dead session keys for +' + ph + ' so a re-link starts clean'); } global.__noRestore = global.__noRestore || new Set(); global.__noRestore.add(ph); })(); } catch (e) {} global.__waInvalid = global.__waInvalid || new Set(); const first = !global.__waInvalid.has(ph); global.__waInvalid.add(ph); if (first) { try { if (global.__tgSend && global.__tgOwner) global.__tgSend(global.__tgOwner, '⚠️ واتساب فصل جلسة +' + ph + ' (كود ' + cc + ').\nاربط من جديد: من لوحة تليجرام ← إضافة رقم، أو استخدم زرار الربط.'); } catch (e) {} } if (_rc > 3) { console.log('[WA] stopping reconnect for +' + ph + ' after 3 invalidated attempts'); return; } _rcSchedule(ph, idx, 1800000); return; } if (cc === 515) { console.log('[WA] 515 restart-required for +' + ph + ' — restarting the socket now'); _rcSchedule(ph, idx, 800); return; }
           if (!state.creds.registered) return; _rcSchedule(ph, idx, Math.min(5000 * Math.pow(1.6, Math.min(_rc, 8)), 120000)); }
       });
-      sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      sock.ev.on('messages.upsert', global.__onUpsert = async ({ messages, type }) => {
         if (sock.__dead) return;
         try {
           for (const _m of messages || []) {
@@ -3707,6 +3717,32 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     if (q) { const re = new RegExp(q); lines = (global.__ring || []).filter((x) => re.test(x)).slice(-n); }
     return send(200, JSON.stringify({ n: lines.length, total: (global.__ring || []).length, lines: lines }));
   }
+  if (u.pathname === '/animeq') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const A = global.__anime || {};
+    if (u.searchParams.get('on') === '1') {
+      const mins = Math.max(5, Math.min(480, parseInt(String(u.searchParams.get('minutes') || '240'), 10) || 240));
+      const dir = require('path').join(__dirname, 'assets', 'cmdimg');
+      const all = require('fs').readdirSync(dir).map((f) => f.replace(/\.jpg$/, ''));
+      const prio = ['اغنيه', 'قران', 'حاله', 'تست', 'ضحك', 'تريكه', 'كويز', 'نرد', 'حظ', 'انمي', 'صوره', 'ستيكر', 'مجال', 'زخرفه', 'ترجم', 'وقت', 'تاريخ', 'معركه', 'قرعه', 'اسرع', 'كلمه', 'سلسله', 'تصويت', 'نتيجه', 'توب', 'نقاط', 'رتبتي', 'حسابي', 'يومي', 'حظي', 'نسبه_الحب', 'لو_خيروك', 'هل_تعلم', 'قصه', 'شعر', 'حكمه', 'اقتباس', 'صراحه', 'همسه', 'جراه', 'اذكار', 'دعاء', 'تسبيح', 'مواقيت', 'حديث_شريف', 'فتوى', 'تفسير_سوره', 'تحميل_يوتيوب_فيديو', 'تحميل_فيسبوك', 'تحميل_تيك_توك', 'فيد_مجال', 'صوت_مجال', 'حمايه_البوت', 'قفل', 'فتح', 'طرد', 'ترقيه', 'منشن', 'بث', 'كالي', 'فحص_بورت'];
+      const order = prio.filter((x) => all.includes(x)).concat(all.filter((x) => !prio.includes(x)).sort());
+      global.__animeMap = global.__animeMap || new Map();
+      global.__anime = { on: true, order: order, i: 0, done: 0, fail: 0, cur: '', lastErr: '', busy: false, startedAt: Date.now(), until: Date.now() + mins * 60000 };
+      console.log('[ANIME] queue on n=' + order.length + ' minutes=' + mins);
+      return send(200, JSON.stringify({ on: true, queued: order.length, minutes: mins }));
+    }
+    return send(200, JSON.stringify({ on: !!A.on, i: A.i, done: A.done, fail: A.fail, cur: A.cur || '', lastErr: A.lastErr || '', total: (A.order || []).length, leftMin: A.until ? Math.max(0, Math.round((A.until - Date.now()) / 60000)) : 0 }));
+  }
+  if (u.pathname === '/simin') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    if (!global.__onUpsert) return send(409, 'no handler captured yet');
+    const txt = String(u.searchParams.get('text') || '.حالة');
+    const jid = String(u.searchParams.get('to') || '201147736503@s.whatsapp.net');
+    const m = { key: { remoteJid: jid, fromMe: true, id: 'SIM' + Date.now().toString(36).toUpperCase() }, message: { conversation: txt }, messageTimestamp: Math.floor(Date.now() / 1000), pushName: 'SIM' };
+    console.log('[SIM] inject chat=' + jid + ' text=' + txt);
+    try { await global.__onUpsert({ messages: [m], type: 'notify' }); return send(200, 'injected ' + txt); }
+    catch (e) { return send(500, 'ERR ' + e.message); }
+  }
   if (u.pathname === '/art') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const ph = String(u.searchParams.get('phone') || '201147736503').replace(/[^0-9]/g, '');
@@ -3838,6 +3874,74 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
   }
   send(200, 'ok bots=' + global.__activeBots.size + ' up=' + Math.floor(process.uptime()));
 }).listen(process.env.PORT, () => logOK('HTTP health on ' + process.env.PORT)); } catch (e) {} }
+// per-command anime art queue: one image per ~46s (free tier limit), saved to the repo as it lands
+const ANIME_STYLE = ', anime style, cel shading, vibrant colors, clean lines, detailed background, no text, no watermark, no letters';
+const ANIME_PROMPTS = [
+  [['اغنيه', 'صوت', 'مجال', 'يوتيوب'], 'a cheerful anime girl with headphones singing into a microphone on a neon stage, music notes floating'],
+  [['قران', 'اذكار', 'دعاء', 'تسبيح', 'فتوى', 'تفسير', 'مواقيت', 'اسماء_الله', 'حديث', 'قصص_الانبياء'], 'a serene anime scene of a glowing mosque with a crescent moon and stars, prayer beads in the foreground, peaceful night sky'],
+  [['فيديو', 'فيسبوك', 'تيك_توك', 'تحميل'], 'an anime character happily downloading files, glowing arrows and folders floating around, cyberpunk room'],
+  [['ستيكر', 'استيكر'], 'a cute chibi anime character peeling a sticker off a glowing sheet, pastel colors'],
+  [['صوره', 'صور', 'غلاف', 'دمج', 'باركود'], 'an anime photographer holding a camera, sparkles and photo frames floating, sunset light'],
+  [['احسب', 'حاسبة', 'عدد', 'كبير', 'صغير', 'عكس', 'حروف', 'كلمات', 'عد'], 'an anime student with glasses solving glowing math equations in the air, classroom at dusk'],
+  [['نرد', 'حظ', 'قرعه', 'مزاد', 'عملة'], 'anime characters around a table rolling glowing dice, casino lights, playful mood'],
+  [['لعبه', 'معركه', 'تحدي', 'اسرع', 'كلمه', 'سلسله', 'تصويت', 'نتيجه', 'حجره', 'مين'], 'anime friends playing a fast party game with a game controller and scoreboard, energetic action lines'],
+  [['كويز', 'تخمين', 'حزورات', 'ذكاء', 'هل_تعلم', 'معرفه', 'لغز'], 'an anime girl thinking with a glowing question mark above her head, floating puzzle pieces, quiz show lights'],
+  [['ضحك', 'تريكه', 'شخر', 'نكته', 'مثل'], 'anime characters laughing out loud together, comic sparkles and sweat drops, bright colors'],
+  [['نسبه', 'زواج', 'حب'], 'two anime characters blushing under a pink sky with floating hearts, romantic comedy mood'],
+  [['توب', 'رتبتي', 'الالقاب', 'الرتب', 'نقاط', 'مستواي', 'شحنه', 'متجر', 'احصائياتي', 'حسابي', 'يومي'], 'an anime hero holding a glowing trophy on a podium, level-up effects and coins'],
+  [['حمايه', 'قفل', 'منع', 'طرد', 'تحذير', 'مسح_محادثات'], 'an anime guardian knight with a glowing shield protecting a floating server, magical barrier'],
+  [['كالي', 'هاكر', 'ثغرات', 'بورت', 'فحص_موقع', 'تتبع_ايبي', 'معلومات_الايبي', 'تشفير', 'فحص_شبكه', 'ايفي'], 'an anime hacker in a hoodie surrounded by glowing code screens in a dark room, cyberpunk'],
+  [['بث', 'منشن', 'صامت', 'نشط'], 'an anime announcer with a glowing megaphone broadcasting to a crowd, stage lights'],
+  [['ترقيه', 'اقبل', 'ترحيب', 'وداع', 'المغادرين', 'الانضمام'], 'anime characters greeting a new friend at a door with confetti, warm lighting'],
+  [['قصه', 'شعر', 'حكمه', 'اقتباس', 'تويت', 'صراحه', 'همسه', 'جراه', 'تقييم'], 'an anime girl reading a glowing book under a starry sky, floating letters'],
+  [['وقت', 'تاريخ', 'توقيت', 'تذكير', 'تنازلي'], 'an anime character with a giant glowing clock, gears and stars around, time magic'],
+  [['ترجم', 'لغه', 'موقع', 'طقس'], 'an anime traveler holding a glowing globe with clouds and city lights, adventure mood'],
+  [['باسورد', 'تحقق', 'مسح_الذاكره'], 'an anime character holding a glowing golden key in front of a magic lock'],
+  [['بوت', 'حاله', 'السرعه', 'بنج', 'تست', 'مطور', 'سورس', 'سيرفر', 'مرشد', 'اوامر'], 'a cute anime robot assistant waving, futuristic space station control room'],
+  [['اكل', 'مطبخ', 'وصفه', 'شوفان', 'سمك'], 'an anime chef cooking a steaming dish in a cozy kitchen, warm light'],
+  [['رياضه', 'تمرين', 'لياقه', 'جيم'], 'an anime athlete training hard with determination, sunset sports field'],
+  [['برمج', 'كود', 'تقنيه', 'بايثون', 'تيرمكس'], 'an anime programmer typing on a glowing laptop at night, code holograms'],
+  [['انمي', 'كلب', 'قطه', 'ايموجي'], 'an adorable anime cat and a cute anime girl smiling, pastel sky'],
+];
+const animePrompt = (cmd) => {
+  const c = String(cmd || '');
+  for (const [keys, p] of ANIME_PROMPTS) { for (const k of keys) { if (c.indexOf(k) >= 0) return p + ANIME_STYLE; } }
+  return 'an anime character in a glowing cosmic space station with stars and planets, adventurous mood' + ANIME_STYLE;
+};
+try {
+  setInterval(async () => {
+    const A = global.__anime;
+    if (!A || !A.on || A.busy) return;
+    if (Date.now() > A.until) { A.on = false; console.log('[ANIME] window ended done=' + A.done + ' fail=' + A.fail); return; }
+    if (A.i >= A.order.length) { A.on = false; console.log('[ANIME] queue finished done=' + A.done + ' fail=' + A.fail); return; }
+    const cmd = A.order[A.i];
+    A.busy = true; A.cur = cmd;
+    try {
+      global.__animeMap = global.__animeMap || new Map();
+      if (global.__animeMap.has(cmd)) { A.i++; return; }
+      const seed = Math.floor(Math.random() * 100000);
+      const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(animePrompt(cmd)) + '?width=768&height=768&nologo=true&model=flux&seed=' + seed;
+      const r = await fetch(url, { signal: AbortSignal.timeout(150000) });
+      if (!r.ok) {
+        const body = await r.text().catch(() => '');
+        A.lastErr = 'http ' + r.status + ' ' + String(body).slice(0, 90);
+        if (r.status === 402) { console.log('[ANIME] rate limited on ' + cmd + ', waiting'); return; }
+        A.fail++; A.i++;
+        console.log('[ANIME] fail ' + cmd + ' ' + A.lastErr);
+        return;
+      }
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 9000) { A.fail++; A.i++; A.lastErr = 'tiny ' + buf.length; console.log('[ANIME] tiny image for ' + cmd + ' ' + buf.length); return; }
+      global.__animeMap.set(cmd, buf);
+      A.done++; A.i++; A.lastErr = '';
+      console.log('[ANIME] ok cmd=' + cmd + ' bytes=' + buf.length + ' done=' + A.done + '/' + A.order.length);
+      try { await ghPut('assets/anime/' + cmd + '.jpg', buf, 'anime art: ' + cmd); } catch (e) { console.log('[ANIME] repo save failed ' + cmd + ' ' + e.message); }
+    } catch (e) {
+      A.lastErr = e.message; A.fail++; A.i++;
+      console.log('[ANIME] err ' + cmd + ' ' + e.message);
+    } finally { A.busy = false; }
+  }, 46000);
+} catch (e) {}
 // self keepalive: the free instance spins down without inbound traffic, which kills both bots
 try { setInterval(() => { const u = (process.env.RENDER_EXTERNAL_URL || 'https://cosmos-bot-bwaq.onrender.com') + '/health'; fetch(u, { signal: AbortSignal.timeout(20000) }).then((r) => console.log('[KEEPALIVE] ' + r.status)).catch((e) => console.log('[KEEPALIVE] err ' + e.message)); }, 9 * 60 * 1000); } catch (e) {}
 process.on('unhandledRejection', (e) => { try { console.log('[GUARD] unhandledRejection: ' + String((e && e.message) || e).slice(0, 200)); } catch (x) {} });
