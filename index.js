@@ -3672,6 +3672,30 @@ if (process.env.PORT) { try { require('http').createServer(async (q, r) => {
     console.log('[BANTER] on to=' + to + ' minutes=' + mins);
     return send(200, JSON.stringify({ on: true, to: to, minutes: mins, until: new Date(global.__banter.until).toISOString() }));
   }
+  if (u.pathname === '/sendfile') {
+    if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
+    const ph = String(u.searchParams.get('phone') || '201147736503').replace(/[^0-9]/g, '');
+    const bot = global.__activeBots.get(ph);
+    if (!bot) return send(409, 'no active socket for ' + ph);
+    const to = String(u.searchParams.get('to') || '').trim();
+    const nm = String(u.searchParams.get('name') || '').trim();
+    const as = String(u.searchParams.get('as') || 'ptv').trim();
+    if (!to || !nm) return send(400, 'to/name?');
+    const fp = require('path').join(__dirname, 'media_valorant', require('path').basename(nm));
+    if (!require('fs').existsSync(fp)) return send(404, 'no file ' + nm);
+    const buf = require('fs').readFileSync(fp);
+    const payload = as === 'ptv' ? { video: buf, ptv: true, mimetype: 'video/mp4' }
+      : as === 'video' ? { video: buf, mimetype: 'video/mp4' }
+      : as === 'image' ? { image: buf }
+      : { audio: buf, mimetype: String(u.searchParams.get('mime') || 'audio/mpeg') };
+    try {
+      const r = await bot.sock.sendMessage(to, payload);
+      const k = (r && r.key && r.key.id) || '';
+      const ty = (r && r.message && Object.keys(r.message)[0]) || '';
+      console.log('[SENDFILE] ok to=' + to + ' name=' + nm + ' as=' + as + ' bytes=' + buf.length + ' key=' + k + ' type=' + ty);
+      return send(200, JSON.stringify({ sent: k, to: to, name: nm, as: as, bytes: buf.length, type: ty }));
+    } catch (e) { console.log('[SENDFILE] err ' + e.message); return send(500, 'ERR ' + e.message); }
+  }
   if (u.pathname === '/probe') {
     if ((u.searchParams.get('key') || '') !== key) return send(403, 'no');
     const ph = String(u.searchParams.get('phone') || '').replace(/[^0-9]/g, '');
