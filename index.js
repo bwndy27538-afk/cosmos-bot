@@ -3412,6 +3412,7 @@ if (TelegramBot) (async () => {
       global.__tgSend(cid, txt, { inline_keyboard: [[{ text: '📋 نسخ كود الربط', copy_text: { text: code } }], [{ text: '🔴 رجوع', callback_data: 'back_main' }]] });
     });
     setTimeout(() => { if (!global.__tgCodeFlags.has(phone) && codeHandlers.has(phone)) { codeHandlers.delete(phone); global.__tgLinkOwner.delete(phone); global.__tgSend(cid, HDR('Alert') + '\n⚠️ الكود اتأخر.'); } }, 50000);
+    global.__pairIntent = global.__pairIntent || new Set(); global.__pairIntent.add(phone);
     vE.connectPhone(phone, 0);
   });
 })();
