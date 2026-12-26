@@ -2072,6 +2072,26 @@ function createBot(C) {
 
   // ===== 🎙️ مجال =====
   const majalFile = (ext) => path.join(C.mediaD, 'majal.' + ext);
+  // mp3 من نفس المصدر (m4a أو ogg) — بيتعمل مرة واحدة وبيتكاش
+  const majalMp3 = async () => {
+    const m4a = majalFile('m4a'), ogg = majalFile('ogg'), mp3 = majalFile('mp3'), meta = majalFile('mp3.json');
+    const src = fs.existsSync(m4a) ? m4a : (fs.existsSync(ogg) ? ogg : null);
+    if (!src) return (fs.existsSync(mp3) && fs.statSync(mp3).size > 1000) ? mp3 : null;
+    try {
+      const ssz = fs.statSync(src).size, sname = path.basename(src);
+      if (fs.existsSync(mp3) && fs.statSync(mp3).size > 1000) {
+        try { const m = JSON.parse(fs.readFileSync(meta, 'utf8')); if (m && m.src === ssz && m.name === sname) { console.log('[MAJAL] mp3 cache hit bytes=' + fs.statSync(mp3).size); return mp3; } } catch (e) {}
+      }
+      const ok = await runCmd('ffmpeg -y -hide_banner -loglevel error -i "' + src + '" -vn -c:a libmp3lame -b:a 128k -ac 1 -ar 44100 -id3v2_version 3 "' + mp3 + '"', 90000);
+      if (ok && fs.existsSync(mp3) && fs.statSync(mp3).size > 1000) {
+        fs.writeFileSync(meta, JSON.stringify({ src: ssz, name: sname, at: new Date().toISOString() }));
+        console.log('[MAJAL] mp3 built bytes=' + fs.statSync(mp3).size + ' from=' + sname);
+        return mp3;
+      }
+      console.log('[MAJAL] mp3 build failed from=' + sname);
+    } catch (e) { console.log('[MAJAL] mp3 err ' + e.message); }
+    return null;
+  };
   const majalEnsure = async () => {
     try {
       const m4a = majalFile('m4a'), ogg = majalFile('ogg'), meta = majalFile('meta.json');
@@ -2102,7 +2122,29 @@ function createBot(C) {
     return m4a;
   };
   reg('مجال', { l: LV.U, rx: '🎙️', run: async (c) => {
-    if (!fs.existsSync(majalFile('m4a')) && !fs.existsSync(majalFile('ogg'))) return rep(c, ui('مجال', 'لسه مفيش مجال محفوظ 🎙️', 'sys'));
+    if (!fs.existsSync(majalFile('m4a')) && !fs.existsSync(majalFile('ogg')) && !fs.existsSync(majalFile('mp3'))) return rep(c, ui('مجال', 'لسه مفيش مجال محفوظ 🎙️', 'sys'));
+    // المسار الجديد: mp3 (أوديو لو صغير، ملف لو أكبر من حد واتساب)
+    const mp3 = await majalMp3();
+    if (mp3) {
+      try {
+        const q = c.msg ? { quoted: c.msg } : {};
+        let sendBuf = fs.readFileSync(mp3);
+        console.log('[MAJAL] send mp3 bytes=' + sendBuf.length + ' limit=' + WA_LIMIT + ' mime=audio/mpeg');
+        if (sendBuf.length > WA_LIMIT) {
+          const small = path.join(C.mediaD, 'majal_small.mp3');
+          const ok2 = await runCmd('ffmpeg -y -hide_banner -loglevel error -i "' + mp3 + '" -vn -c:a libmp3lame -b:a 48k -ac 1 "' + small + '"', 600000);
+          if (ok2 && fs.existsSync(small) && fs.statSync(small).size > 1000) { sendBuf = fs.readFileSync(small); console.log('[MAJAL] compressed bytes=' + sendBuf.length); }
+        }
+        if (sendBuf.length <= WA_LIMIT) {
+          try { await c.sock.sendMessage(c.from, { audio: sendBuf, mimetype: 'audio/mpeg', fileName: 'majal.mp3' }, q); console.log('[MAJAL] mp3 audio sent'); return; }
+          catch (e) { console.log('[MAJAL] mp3 audio err ' + e.message); }
+        }
+        await c.sock.sendMessage(c.from, { document: sendBuf, mimetype: 'audio/mpeg', fileName: 'majal.mp3' }, q);
+        console.log('[MAJAL] mp3 document sent bytes=' + sendBuf.length);
+        return;
+      } catch (e) { console.log('[MAJAL] mp3 send err ' + e.message); }
+    }
+    // احتياطي: نفس المسار القديم (فويس ogg) — الأمر مايفشلش أبدًا
     const f = await majalOgg();
     if (!f) return rep(c, ui('خطأ', '❌ ملف المجال مش موجود.', 'error'));
     const isOgg = f.endsWith('.ogg');
@@ -2110,15 +2152,13 @@ function createBot(C) {
     const q = c.msg ? { quoted: c.msg } : {};
     const buf = fs.readFileSync(f);
     const secs = Math.max(1, Math.round(Number(global.__majalSecs || 9)));
-    const _sha = require('crypto').createHash('sha256').update(buf).digest('hex').slice(0, 16);
-    console.log('[MAJAL] send file=' + path.basename(f) + ' full=' + f + ' bytes=' + buf.length + ' sha256=' + _sha + ' mime=' + mime + ' ptt=true seconds=' + secs + ' fileNameField=none');
+    console.log('[MAJAL] fallback voice file=' + path.basename(f) + ' bytes=' + buf.length + ' mime=' + mime);
     try {
-      const r = await c.sock.sendMessage(c.from, { audio: buf, mimetype: mime, ptt: true, seconds: secs }, q);
-      const am = (r && r.message && (r.message.audioMessage || (r.message.viewOnceMessage && r.message.viewOnceMessage.message && r.message.viewOnceMessage.message.audioMessage))) || {};
-      console.log('[MAJAL] ok key=' + ((r && r.key && r.key.id) || '') + ' type=' + ((r && r.message && Object.keys(r.message)[0]) || '') + ' am.ptt=' + !!am.ptt + ' am.seconds=' + (am.seconds || 0) + ' am.mime=' + (am.mimetype || '') + ' am.wave=' + ((am.waveform && am.waveform.length) || 0));
+      await c.sock.sendMessage(c.from, { audio: buf, mimetype: mime, ptt: true, seconds: secs }, q);
+      console.log('[MAJAL] fallback ok');
     } catch (e) {
       console.log('[MAJAL ERR] ' + e.message);
-      try { const r2 = await c.sock.sendMessage(c.from, { audio: buf, mimetype: mime, ptt: true, seconds: secs }, q); console.log('[MAJAL] ok2 key=' + ((r2 && r2.key && r2.key.id) || '')); }
+      try { await c.sock.sendMessage(c.from, { document: buf, mimetype: mime, fileName: 'majal' + (isOgg ? '.ogg' : '.m4a') }, q); console.log('[MAJAL] fallback doc ok'); }
       catch (e2) { console.log('[MAJAL ERR2] ' + e2.message); await rep(c, ui('خطأ', '❌ فشل إرسال المجال.', 'error')); }
     }
   }});
@@ -4085,3 +4125,4 @@ const loadCheck = () => {
 global.__loadCheck = loadCheck;
 setInterval(() => { try { loadCheck(); } catch (e) {} }, 60000);
 logOK('🚀 النظام جاهز — VALORANT COSMOS');
+
